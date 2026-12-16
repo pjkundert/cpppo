@@ -39,7 +39,7 @@ import threading
 import traceback
 
 from ...dotdict import dotdict
-from ...automata import ( decide, rememberable )
+from ...automata import ( decide, dfa, rememberable, state )
 from ... import misc
 from .device import ( Object, Attribute,
                       Message_Router, Connection_Manager, Identity, TCPIP, Logical_Segments,
@@ -702,6 +702,202 @@ Logix.register_service_parser( number=Logix.WR_FRG_RPY, name=Logix.WR_FRG_NAM + 
                                short=Logix.WR_FRG_CTX, machine=__write_frag_reply() )
 
 
+class Symbol( Logix ):
+    """A C*Logix Symbol Object (Class 0x6B).  Each simple Tag (not a member like "a.b") is one Instance,
+    numbered in the order the Tags are set up.  Clients (eg. pycomm3's LogixDriver, pylogix's
+    GetTagList) upload the controller-scoped Tag list with Get Instance Attribute List, beginning at
+    Instance 0 (the Class Instance) and continuing after the last Instance returned while the reply
+    status is 0x06 (more data available).
+
+    Only atomic Tags (BOOL, SINT, ..., LREAL; scalar or one-dimensional array) are listed.  STRUCT
+    and STRING Tags have no Template Object (Class 0x6C) to describe them, so are omitted.  Reads by
+    Symbol Instance ID are not supported; clients only do so for revision 21+ controllers, and the
+    default Identity reports revision 20, so they read by Tag name.
+
+    Derives from Logix (like the Classes setup_tag creates on demand), so an Instance holding Tag
+    data (eg. a Tag placed at @0x6B/8/1) still answers Read/Write Tag [Fragmented].
+
+    | Message Field     | Bytes          | Description                                         |
+    |-------------------+----------------+-----------------------------------------------------|
+    | Request Service   | 55             | Get_Instance_Attribute_List (Request)               |
+    | Request Path      | 20 6B 24 00    | Class 0x6B, beginning at Instance 0                 |
+    | Request Data      | 03 00          | Number of attribute IDs that follow (3)             |
+    |                   | 01 00 02 00 08 00 | Name, Symbol Type, Dimensions                    |
+    | ----------------- | -------------- | --------------------------------------------------- |
+    | Request Service   | D5             | Get_Instance_Attribute_List (Reply)                 |
+    | Reserved          | 00             |                                                     |
+    | General Status    | 00 or 06       | Success, or more Instances follow                   |
+    | Extended Sts Size | 00             | No extended status                                  |
+    | Reply Data        | 01 00 00 00    | Instance ID (UDINT), then each requested attribute: |
+    |                   | 05 00 53 43 41 44 41 | Name (UINT length, no pad)                    |
+    |                   | C3 20          | Symbol Type (UINT): INT, 1 array dimension          |
+    |                   | E8 03 00 00 ...| Dimensions (3 x UDINT)                              |
+
+    """
+    class_id			= 0x6B
+
+    GA_INS_NAM			= "Get Instance Attribute List"
+    GA_INS_CTX			= "get_instance_attribute_list"
+    GA_INS_REQ			= 0x55
+    GA_INS_RPY			= GA_INS_REQ | 0x80
+
+    ATOMIC			= ( BOOL, SINT, INT, DINT, LINT, USINT, UINT, UDINT, ULINT, REAL, LREAL )
+    ARRAY_1D			= 1 << 13	# Symbol Type bits 13-14: number of array dimensions
+    BASE_TAG			= 1 << 26	# Software Control: a base Tag, not an alias
+
+    def __init__( self, name=None, tag=None, **kwds ):
+        super( Symbol, self ).__init__( name=name, **kwds )
+        self.tag		= tag		# The Tag name, as supplied (lookup is case-insensitive)
+
+    def symbol_type( self ):
+        """Returns the Symbol Type and element count of this Instance's atomic Tag, or None."""
+        res			= resolve_tag( self.tag ) if self.tag else None
+        attribute		= lookup( *res ) if res else None
+        if attribute is None or attribute.parser.__class__ not in self.ATOMIC:
+            return None
+        count			= len( attribute )
+        return attribute.parser.tag_type | ( self.ARRAY_1D if count > 1 else 0 ), count
+
+    def instance_attributes( self, attributes ):
+        """Produce this Instance's record: Instance ID, then each requested Attribute.  Unsupported
+        Attribute numbers raise an Exception."""
+        symbol_type,count	= self.symbol_type()
+        result			= UDINT.produce( self.instance_id )
+        for a_id in attributes:
+            if a_id == 1:	# Symbol Name; a UINT length (no pad), unlike STRING
+                encoded		= self.tag.encode( 'iso-8859-1' )
+                result	       += UINT.produce( len( encoded )) + encoded
+            elif a_id == 2:	# Symbol Type
+                result	       += UINT.produce( symbol_type )
+            elif a_id == 3:	# Symbol Address; opaque
+                result	       += UDINT.produce( self.instance_id << 16 )
+            elif a_id == 5:	# Symbol Object Address; opaque
+                result	       += UDINT.produce( self.instance_id << 16 | 0x8000 )
+            elif a_id == 6:	# Software Control
+                result	       += UDINT.produce( self.BASE_TAG )
+            elif a_id == 7:	# Byte Count of one element
+                result	       += UINT.produce( lookup( *resolve_tag( self.tag )).parser.struct_calcsize )
+            elif a_id == 8:	# Dimensions; 0 for a scalar
+                result	       += UDINT.produce( count if count > 1 else 0 )
+                result	       += UDINT.produce( 0 ) + UDINT.produce( 0 )
+            elif a_id == 10:	# External Access: Read/Write
+                result	       += USINT.produce( 0 )
+            else:
+                raise AssertionError( "Unsupported Symbol Attribute %r" % ( a_id ))
+        return result
+
+    def request( self, data, addr=None ):
+        """Get Instance Attribute List returns the records of Instances from this one onward, as many as
+        fit in Logix.MAX_BYTES.  Other requests are handled by Logix."""
+        if ( data.get( 'service' ) != self.GA_INS_REQ
+             and not ( self.GA_INS_CTX in data and data.setdefault( 'service', self.GA_INS_REQ ) == self.GA_INS_REQ )):
+            return super( Symbol, self ).request( data, addr=addr )
+
+        if log.isEnabledFor( logging.DETAIL ):
+            log.detail( "%s Request: %s", self, enip_format( data ))
+        data.service           |= 0x80
+        try:
+            data.status		= 0x14	# Attribute not supported
+            data.pop( 'status_ext', None )
+            attributes		= data[self.GA_INS_CTX]
+            result		= b''
+            complete		= True
+            for i_id in range( self.instance_id, self.__class__.max_instance + 1 ):
+                instance	= lookup( self.class_id, i_id )
+                if instance is None or not instance.tag or instance.symbol_type() is None:
+                    continue
+                record		= instance.instance_attributes( attributes )
+                if result and len( result ) + len( record ) > Logix.MAX_BYTES:
+                    complete	= False
+                    break
+                result	       += record
+            data[self.GA_INS_CTX] = dotdict()
+            data[self.GA_INS_CTX].data = [
+                b if type( b ) is int else ord( b ) for b in result ]
+            data.status		= 0x00 if complete else 0x06
+        except Exception as exc:
+            log.normal( "%r Service 0x%02x %s failed with Exception: %s\nRequest: %s\n%s", self,
+                        data.service, self.GA_INS_NAM, exc, enip_format( data ),
+                        ''.join( traceback.format_exception( *sys.exc_info() )))
+            assert data.status not in (0x00, 0x06), \
+                "Implementation error: must specify .status not in (0x00, 0x06) before raising Exception!"
+
+        data.input		= bytearray( self.produce( data ))
+        return True
+
+    @classmethod
+    def produce( cls, data ):
+        result			= b''
+        if cls.GA_INS_CTX in data and data.setdefault( 'service', cls.GA_INS_REQ ) == cls.GA_INS_REQ:
+            result	       += USINT.produce(	data.service )
+            result	       += EPATH.produce(	data.path )
+            result	       += UINT.produce(		len( data[cls.GA_INS_CTX] ))
+            for a_id in data[cls.GA_INS_CTX]:
+                result	       += UINT.produce( a_id )
+        elif data.get( 'service' ) == cls.GA_INS_RPY:
+            result	       += USINT.produce(	data.service )
+            result	       += b'\x00' # reserved
+            result	       += status.produce(	data )
+            if data.status in (0x00, 0x06):
+                result	       += typed_data.produce(	data[cls.GA_INS_CTX],
+                                                        tag_type=USINT.tag_type )
+        else:
+            result		= super( Symbol, cls ).produce( data )
+        return result
+
+
+def __get_instance_attribute_list():
+    """Get Instance Attribute List Service; same request shape as Get Attribute List"""
+    srvc			= USINT(		 	context='service' )
+    srvc[True]		= path	= EPATH(			context='path')
+    path[None]		= numr	= UINT(		'number',	context=Symbol.GA_INS_CTX, extension='.number' )
+
+    att_			= UINT(		'attr',		context=Symbol.GA_INS_CTX, extension='.UINT' )
+    att_[None]			= move_if( 	'attr',		source='.'+Symbol.GA_INS_CTX+'.UINT',
+                                        destination=Symbol.GA_INS_CTX+'.attributes', initializer=lambda **kwds: [] )
+    att_[None]			= state(	'attr',
+                                                terminal=True )
+
+    numr[True]		= atts	= dfa(		'attributes',
+                                                 initial=att_,	repeat='.'+Symbol.GA_INS_CTX+'.number' )
+    atts[None]		= done	= octets_noop(	'done',
+                                                terminal=True )
+    done.initial[None]		= move_if(	'move',	source='.'+Symbol.GA_INS_CTX+'.attributes',
+                                                   destination=Symbol.GA_INS_CTX,
+                                                initializer=lambda **kwds: [] )
+    return srvc
+Symbol.register_service_parser( number=Symbol.GA_INS_REQ, name=Symbol.GA_INS_NAM,
+                                short=Symbol.GA_INS_CTX, machine=__get_instance_attribute_list() )
+
+def __get_instance_attribute_list_reply():
+    """Get Instance Attribute List Service (reply).  The records' layout depends on the requested
+    attributes, so the payload is returned as opaque .data"""
+    srvc			= USINT(		 	context='service' )
+    srvc[True]	 	= rsvd	= octets_drop(	'reserved',	repeat=1 )
+    rsvd[True]		= stts	= status()
+    stts[True]			= typed_data( 			context=Symbol.GA_INS_CTX,
+                                                tag_type=USINT.tag_type,
+                                                terminal=True )
+    stts[None]			= octets_noop(	'nodata',
+                                                terminal=True )
+    return srvc
+Symbol.register_service_parser( number=Symbol.GA_INS_RPY, name=Symbol.GA_INS_NAM + " Reply",
+                                short=Symbol.GA_INS_CTX, machine=__get_instance_attribute_list_reply() )
+
+
+class Program_Name( Object ):
+    """A C*Logix Program Name Object (Class 0x64).  Get Attributes All on Instance 1 returns the
+    controller's program name as a STRING; pycomm3's LogixDriver reads it on connect.  Configure it
+    as 'Program Name' in the [Program_Name] section (default: cpppo)."""
+    class_id			= 0x64
+
+    def __init__( self, name=None, **kwds ):
+        super( Program_Name, self ).__init__( name=name, **kwds )
+        if self.instance_id != 0:
+            self.attribute['1']	= Attribute( 'Program Name',		STRING,
+                default=self.config_str(     'Program Name',			'cpppo' ))
+
+
 
 def setup_tag( key, val ):
     """Find (or create) the Tag with the given key, and assign val.attribute or val.error to it."""
@@ -767,6 +963,15 @@ def setup_tag( key, val ):
         # Finally, set tag 'key' to point to the (now existing) Class, Instance, Attribute
         redirect_tag( key, {'class': cls, 'instance': ins, 'attribute': att })
         res			= resolve_tag( key )
+
+        # List simple Tags (not members, eg. "a.b") as Symbol Object Instances, if available.  A Tag
+        # placed in a Symbol Object Instance is listed by that Instance.
+        symbol_meta		= lookup( Symbol.class_id )
+        if symbol_meta and '.' not in key and '[' not in key:
+            if cls == Symbol.class_id:
+                instance.tag	= key
+            else:
+                symbol_meta.__class__( name=key, tag=key )
     assert res, "Unable to find Tag %r" % ( key )
 
     # Attribute (now) exists; find it, and make sure its error code is right.  If no error (or it is
@@ -800,8 +1005,8 @@ def setup( **kwds ):
     None), returning UCMM.  First one in initialize, and don't let anyone else proceed 'til
     complete.  The UCMM isn't really an addressable CIP Object, so we just have to return it.
 
-    If an {identity,message_router,connection_manager,UCMM}_class keyword has been supplied, use it;
-    otherwise, use the default Identity (of a *Logix PLC).
+    If an {identity,message_router,connection_manager,program_name,symbol,UCMM}_class keyword has
+    been supplied, use it; otherwise, use the default Identity (of a *Logix PLC).
 
     If a tags dict (or dotdict) is supplied, its key: { 'attribute': <Attribute>, 'error': <int> }
     items are used to initialize the given Tag names.
@@ -826,6 +1031,16 @@ def setup( **kwds ):
         
         if not lookup( 0x66, 1 ):
             Unknown_Object( instance_id=1 )	# Class 0x66, Instance 1 -- Unknown purpose in Logix Controller
+
+        if not lookup( 0x64, 1 ):
+            prgnam		= kwds.get( 'program_name_class',	Program_Name )
+            if prgnam:
+                prgnam( instance_id=1 )		# Class 0x64, Instance 1 -- Program Name
+
+        if not lookup( 0x6B, 0 ):
+            sym			= kwds.get( 'symbol_class',		Symbol )
+            if sym:
+                sym( name='Symbol', instance_id=0 ) # Class 0x6B; each new Tag adds an Instance
 
         if not lookup( 0xF5, 1 ):
             tcpip		= kwds.get( 'tcpip_class', 		TCPIP )
