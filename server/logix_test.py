@@ -6,6 +6,7 @@ import errno
 import logging
 import os
 import pytest
+import struct
 import sys
 import threading
 import time
@@ -620,6 +621,102 @@ def logix_test_once( obj, req ):
     return processed,req_data,rpy_data
 
 
+def logix_symbol_request( Obj, request ):
+    """Encode a request, parse it w/ the Logix Message Router's parser, and process it into a reply."""
+    source			= cpppo.rememberable( logix.Symbol.produce( request ))
+    decoded			= cpppo.dotdict()
+    with Obj.parser as machine:
+        for m,s in enumerate( machine.run( source=source, data=decoded )):
+            pass
+    Obj.request( decoded )
+    return decoded
+
+
+def logix_symbol_tag_list( start=0, attributes=(1, 2, 8) ):
+    return cpppo.dotdict({
+        'get_instance_attribute_list': list( attributes ),
+        'path': {
+            'segment': [ cpppo.dotdict( s ) for s in [
+                { 'class': 0x6B },
+                { 'instance': start }]]},
+    })
+
+
+def test_logix_symbol_tag_list():
+    """The Symbol Object (Class 0x6B) lists the atomic Tags w/ Get Instance Attribute List (0x55), and
+    the Program Name Object (Class 0x64) returns the program name.  Clients such as pycomm3's
+    LogixDriver require both on connect; pylogix's GetTagList requires the former.
+
+    """
+    enip.lookup_reset() # Flush out any existing CIP Objects for a fresh start
+    logix.setup( tags={
+        'SCADA':	cpppo.dotdict( attribute=enip.device.Attribute( 'SCADA', enip.parser.INT, default=[0] * 1000 )),
+        'Text':		cpppo.dotdict( attribute=enip.device.Attribute( 'Text',  enip.parser.STRING, default='' )),
+    })
+    Obj				= enip.device.lookup( 0x02, 1 )
+    scada			= [ i for i in range( 1, logix.Symbol.max_instance + 1 )
+                                    if getattr( enip.device.lookup( 0x6B, i ), 'tag', None ) == 'SCADA' ][0]
+
+    request			= logix_symbol_tag_list()
+    assert logix.Symbol.produce( request ) == b'\x55\x02\x20\x6b\x24\x00\x03\x00\x01\x00\x02\x00\x08\x00'
+
+    # The STRING Tag has no Template Object to describe it, so only SCADA is listed: Instance ID,
+    # Name (UINT length, no pad), Symbol Type (INT, 1 array dimension), Dimensions.
+    reply			= logix_symbol_request( Obj, request )
+    assert reply.service == 0xD5 and reply.status == 0x00
+    assert bytes( reply.input ) == b''.join([
+        b'\xd5\x00\x00\x00',
+        enip.parser.UDINT.produce( scada ),
+        b'\x05\x00SCADA',
+        b'\xc3\x20',
+        b'\xe8\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
+    ])
+
+    # An unsupported Attribute fails the request w/ no data
+    reply			= logix_symbol_request( Obj, logix_symbol_tag_list( attributes=(1, 4) ))
+    assert reply.status == 0x14
+    assert bytes( reply.input ) == b'\xd5\x00\x14\x00'
+
+    # The Program Name is a STRING
+    request			= cpppo.dotdict({
+        'get_attributes_all': True,
+        'path': { 'segment': [ cpppo.dotdict( s ) for s in [ { 'class': 0x64 }, { 'instance': 1 }]]},
+    })
+    Obj.request( request )
+    assert request.status == 0x00
+    assert bytes( bytearray( request.get_attributes_all.data )) == b'\x05\x00cpppo\x00'
+
+
+def test_logix_symbol_tag_list_paged():
+    """A Tag list longer than one reply is returned w/ status 0x06 (more data), and continues from the
+    Instance after the last one returned, 'til a reply w/ status 0x00."""
+    enip.lookup_reset() # Flush out any existing CIP Objects for a fresh start
+    names			= [ "Tag_with_a_rather_long_name_%03d" % n for n in range( 50 ) ]
+    logix.setup( tags=dict(
+        ( n, cpppo.dotdict( attribute=enip.device.Attribute( n, enip.parser.DINT, default=0 )))
+        for n in names ))
+    Obj				= enip.device.lookup( 0x02, 1 )
+
+    listed			= []
+    start			= 0
+    replies			= 0
+    while True:
+        reply			= logix_symbol_request( Obj, logix_symbol_tag_list( start=start, attributes=(1,) ))
+        replies		       += 1
+        assert reply.status in (0x00, 0x06)
+        assert len( reply.input ) <= 4 + logix.Logix.MAX_BYTES
+        data			= bytes( bytearray( reply.get_instance_attribute_list.data ))
+        while data:
+            instance,length	= struct.unpack( '<IH', data[:6] )
+            listed.append( data[6:6+length].decode( 'iso-8859-1' ))
+            data		= data[6+length:]
+        if reply.status == 0x00:
+            break
+        start			= instance + 1
+    assert replies > 1
+    assert sorted( listed ) == sorted( names )
+
+
 def logix_performance( repeat=1000 ):
     """Characterize the performance of the logix module, parsing and processing a large request, and
     then parsing the reply.  No network I/O is involved.
@@ -898,6 +995,11 @@ def logix_remote_pylogix( count, svraddr, kwargs ):
             #assert not conn[0], "Failed to connect via pylogix"
             elapsed		= cpppo.timer() - start
             log.normal( "Client Register Rcvd %7.3f/%7.3fs: %r", elapsed, timeout, conn )
+
+            # Tag list upload via the Symbol Object (Get Instance Attribute List)
+            tags		= comm.GetTagList()
+            assert [ (t.TagName, t.DataType, t.Size) for t in tags.Value ] == [ ('SCADA', 'INT', 1000) ], \
+                "Unexpected Tag list: %r" % ( tags.Value, )
 
             # count x Logix Read Tag [Fragmented] 201-element reads, starting at element 12
             start		= cpppo.timer()
