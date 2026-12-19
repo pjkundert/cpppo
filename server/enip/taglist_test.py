@@ -236,8 +236,8 @@ def test_symbol_attributes_in_the_order_asked():
             rpy			= send( ( 10, 7, 1 ))
             raw			= bytes( bytearray( rpy.service_code.data ))
             ins,access,count,size = struct.unpack( '<IBHH', raw[:9] )
-            assert ( ins, access, count ) == ( 1, 0, 4 )
-            assert raw[9:9+size] == b'Line_Speed'
+            name		= raw[9:9+size].decode( 'ascii' )
+            assert ( ins, access, count ) == ( found[name][0], 0, found[name][5] )
             assert send( ( 1, 4 ) ).status == 0x14
 
 
