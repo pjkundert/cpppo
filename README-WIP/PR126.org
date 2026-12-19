@@ -196,8 +196,9 @@ first. Its =CIPDriver= (generic messages, Identity) and =SLCDriver= (#124) need 
 ** DONE Opened #129 from =feature-logix-taglist= (2026-12-19), not a push to Russell's fork
    (maintainer edits are allowed, but it's his repository); merging it =--no-ff= puts =ac4f245= on
    master, so GitHub marks #126 merged. Linked from #126 (issuecomment-7876919342).
-** TODO CI on #129; then merge it (=--no-ff=), on the go-ahead
-** TODO Merge (=--no-ff=); close #125; comment on #43 #44 #88 #103 #104 #115
+** DONE CI on #129 passed at =6af364b= (all six jobs); merged with =--no-ff= (2026-12-19)
+** DONE Merge (=--no-ff=, through #129); close #125 (by the merge commit)
+** TODO Comment on #43 #44 #88 #103 #104 #115 (what #126 gives each)
 ** TODO pycomm3: Program Name object (0x64) and Symbol attributes 3, 5, 6, 10 (from #123, or ours);
    then pycomm3 (Python 3) in the =tests= extra and =LogixDriver= tests
 ** TODO Follow-ups: class-aware service parsing; #123 reworked on taglist; pycomm3 tests
