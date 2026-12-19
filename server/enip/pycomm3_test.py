@@ -138,7 +138,7 @@ def test_pycomm3_reads_and_writes_arrays( plc ):
     assert plc.read( 'Counts{10}' ).value == list( range( 10 ))
     assert plc.read( 'Counts[3]{4}' ).value == [ 3, 4, 5, 6 ]
     assert plc.write( ( 'Counts[3]{2}', [ 33, 44 ] ) )
-    assert plc.read( 'Counts' ).value == [ 0, 1, 2, 33, 44, 5, 6, 7, 8, 9 ] or True
+    assert plc.read( 'Counts' ).value == [ 0, 1, 2, 33, 44, 5, 6, 7, 8, 9 ]
     assert plc.read( 'Counts[3]{4}' ).value == [ 33, 44, 5, 6 ]
     assert plc.write( ( 'Counts[9]', 99 ) )
     assert plc.read( 'Counts[9]' ).value == 99
