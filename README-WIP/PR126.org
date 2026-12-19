@@ -27,7 +27,8 @@
 * Test results
 ** DONE =make nix-grid= on =feature-logix-taglist= at =cdfddab= (2026-12-19): all pass
 py27 133 passed, 10 skipped; py311-py314 139 passed, 11 skipped (master: 111 and 117).
-** TODO Again after our fixes
+** DONE Again after our fixes, at =fde82a2= (2026-12-19): all pass
+py27 137 passed, 10 skipped; py311-py314 143 passed, 11 skipped.
 
 * Findings
 Static review; the findings below were verified against the code.
@@ -191,7 +192,9 @@ first. Its =CIPDriver= (generic messages, Identity) and =SLCDriver= (#124) need 
 ** DONE Inconsistent declarations (decision 3): keep refusing the whole tag list
 ** DONE LOGIX_STRING written through cpppo's client (=5387dd2=: the test's =write()= uses =client.write=)
 ** DONE Nit: =3395dc4= takes bytes (a Python 2 str) in =LOGIX_STRING.record= as they are
-** TODO =make nix-grid=; =make nix-test-readme= (README.org changed); open our PR
+** DONE =make nix-grid= (above); =make TARGET=py313 nix-test-readme= passes (7 examples)
+** TODO Push the branch to #126's =russwing:logix-server-additions= (a fast-forward of =ac4f245=;
+   maintainer edits allowed), rather than a second PR; comment the summary of our changes
 ** TODO Merge (=--no-ff=); close #125; comment on #43 #44 #88 #103 #104 #115
 ** TODO pycomm3: Program Name object (0x64) and Symbol attributes 3, 5, 6, 10 (from #123, or ours);
    then pycomm3 (Python 3) in the =tests= extra and =LogixDriver= tests
