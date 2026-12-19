@@ -167,3 +167,26 @@ def test_pycomm3_reads_and_writes_structure_members( plc ):
         failed,results		= conn.process( operations=operations, timeout=5.0 )
     assert not failed
     assert results == [ [ 5 ], [ 123456 ], [ 42 ] ]
+
+
+def test_pycomm3_writes_a_large_string_array_in_fragments():
+    """pycomm3 writes and reads a 60-element STRING array (5,280 bytes) by Write and Read Tag
+    Fragmented, cut at its connection size, so the fragments begin and end within elements."""
+    names			= [ "Name %02d" % i for i in range( 60 ) ]
+    with simulator( "Names=LOGIX_STRING[60]" ) as address:
+        with pycomm3.LogixDriver( '%s:%d' % address ) as plc:
+            assert plc.write( ( 'Names{60}', names ) )
+            assert plc.read( 'Names{60}' ).value == names
+
+
+@pytest.mark.xfail( strict=True, reason="A Write Tag Fragmented of an atomic type must be whole elements" )
+def test_pycomm3_writes_a_large_dint_array_in_fragments():
+    """pycomm3 writes and reads a 2,000-element DINT array (8,000 bytes) by Write and Read Tag
+    Fragmented, cut at its connection size, so the fragments begin and end within elements.  The
+    simulator can't yet parse a fragment ending within an element ("no progress"), and drops the
+    connection."""
+    values			= [ i * 1000 + 7 for i in range( 2000 ) ]
+    with simulator( "Big=DINT[2000]" ) as address:
+        with pycomm3.LogixDriver( '%s:%d' % address ) as plc:
+            assert plc.write( ( 'Big{2000}', values ) )
+            assert plc.read( 'Big{2000}' ).value == values
