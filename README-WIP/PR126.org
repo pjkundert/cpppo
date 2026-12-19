@@ -193,9 +193,10 @@ first. Its =CIPDriver= (generic messages, Identity) and =SLCDriver= (#124) need 
 ** DONE LOGIX_STRING written through cpppo's client (=5387dd2=: the test's =write()= uses =client.write=)
 ** DONE Nit: =3395dc4= takes bytes (a Python 2 str) in =LOGIX_STRING.record= as they are
 ** DONE =make nix-grid= (above); =make TARGET=py313 nix-test-readme= passes (7 examples)
-** TODO Open our PR from =feature-logix-taglist= (not a push to Russell's fork, though maintainer
-   edits are allowed: it's his repository); merging it =--no-ff= puts =ac4f245= on master, so
-   GitHub marks #126 merged. Link it from a comment on #126.
+** DONE Opened #129 from =feature-logix-taglist= (2026-12-19), not a push to Russell's fork
+   (maintainer edits are allowed, but it's his repository); merging it =--no-ff= puts =ac4f245= on
+   master, so GitHub marks #126 merged. Linked from #126 (issuecomment-7876919342).
+** TODO CI on #129; then merge it (=--no-ff=), on the go-ahead
 ** TODO Merge (=--no-ff=); close #125; comment on #43 #44 #88 #103 #104 #115
 ** TODO pycomm3: Program Name object (0x64) and Symbol attributes 3, 5, 6, 10 (from #123, or ours);
    then pycomm3 (Python 3) in the =tests= extra and =LogixDriver= tests

@@ -31,8 +31,8 @@ summary lines here. Two branches that each add an item at the same place will co
 
 * Active
 ** NEXT PR #126: Logix tag list, LOGIX_STRING, structure member paths (Russell Wing)
-[[file:README-WIP/PR126.org][Detail]]. Building on Russell's three commits (copyright assigned in
-#125) in branch =feature-logix-taglist=, with master merged in. Our fixes: the tag list cache key,
+[[file:README-WIP/PR126.org][Detail]]. Our PR #129 builds on Russell's three commits (copyright
+assigned in #125) in branch =feature-logix-taglist=, with master merged in. Our fixes: the tag list cache key,
 Template routing only for virtual instances, and STRUCT write tests and status codes. It fixes
 master's tag-corrupting STRUCT write store, and advances #43 #44 #49 #88 #103 #104 #115 #125.
 
