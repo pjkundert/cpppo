@@ -79,9 +79,9 @@ The CPython 2.7 environment covers the protocol parser, EtherNet/IP simulators, 
 
 ### CI and release
 
-GitHub Actions tests CPython 3.11 through 3.14 and the legacy CPython 2.7 target through the Nix flake. CPython 3.11 is the minimum maintained Python 3 version. Existing installations on older Python releases can continue to use compatible features.
+GitHub Actions tests CPython 3.11 through 3.14 and the legacy CPython 2.7 target through the Nix flake, on pull requests to master, pushes to master, and manual runs. Pushes to feature and fix branches don't run CI; test them with `make nix-grid` before opening a pull request. CPython 3.11 is the minimum maintained Python 3 version. Existing installations on older Python releases can continue to use compatible features.
 
-Branch CI and tagged releases use the same package verification workflow. A
+Pull request CI and tagged releases use the same package verification workflow. A
 version tag such as `v5.7.0` must match `version.py`. The release workflow
 passes the verified distributions to a separate job that publishes through
 the PyPI `pypi` Trusted Publishing environment.
