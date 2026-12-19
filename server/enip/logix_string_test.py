@@ -8,7 +8,7 @@ import struct
 import pytest
 
 from ...dotdict import dotdict
-from . import client, device, parser
+from . import client, parser
 from .device_test import simulator
 
 has_pylogix			= False
@@ -45,13 +45,10 @@ def read( conn, *tags ):
 
 
 def write( conn, tag, raw, elements=1, handle=parser.LOGIX_STRING.structure_tag ):
-    """Write Tag (0x4D) of raw STRUCT data, in the order a Logix client sends it: type 0x02A0, the
-    structure handle, the element count, then the data.  Returns the reply status."""
-    request			= ( parser.USINT.produce( 0x4D )
-                                    + parser.EPATH.produce( {'segment': device.parse_path( tag )} )
-                                    + parser.UINT.produce( parser.STRUCT.tag_type ) + parser.UINT.produce( handle )
-                                    + parser.UINT.produce( elements ) + raw )
-    conn.unconnected_send( request=request )
+    """Write Tag (0x4D) of raw STRUCT data by cpppo's client, in the order a Logix client sends it:
+    type 0x02A0, the structure handle, the element count, then the data.  Returns the reply status."""
+    conn.write( tag, data=raw, elements=elements, offset=None, tag_type=parser.STRUCT.tag_type,
+                structure_tag=handle, timeout=5.0 )
     rpy,_			= client.await_response( conn, timeout=5.0 )
     return rpy.enip.CIP.send_data.CPF.item[1].unconnected_send.request.status
 
