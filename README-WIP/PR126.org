@@ -146,7 +146,7 @@ with =init_tags=False=:
 So pycomm3's =LogixDriver= needs the Program Name object and Symbol attributes 3, 5, 6 and 10
 first. Its =CIPDriver= (generic messages, Identity) and =SLCDriver= (#124) need neither.
 
-* Open decisions (2026-12-19)
+* Decisions (2026-12-19: all three as recommended; line numbers as of =a1487ab=)
 1. *Write Tag Fragmented starting mid-element.* #126 rejects a STRUCT fragment that isn't whole
    records ("not whole elements", logix.py:412-414), but never checks the fragment's offset:
    =reply_elements= computes =offremains= (logix.py:226), and the write path ignores it
@@ -178,8 +178,17 @@ first. Its =CIPDriver= (generic messages, Identity) and =SLCDriver= (#124) need 
    only when no Object exists at =@0x6C/n=; Symbol's 0x55 stays =class_routed= (always).
    =test_tags_placed_in_the_symbol_and_template_classes= fails without it (the Read Tag to
    =@0x6C/5/1= can't be parsed). Affected suites pass on py313 and py27 (32 tests).
-** TODO STRUCT writes: =STRUCT_typed= write test via =client.write= (from =repro/struct_write_server.py=),
-   decoded members in step, 0x13 for a short record, whole-element note
+** TODO STRUCT writes (decisions 1 and 2): =Logix.struct_write_elements= merges a Write Tag
+   [Fragmented]'s raw bytes into the whole elements they cover (read-modify-write), so fragments
+   may begin and end mid-element; =STRUCT.element= and =udt.STRUCT_typed.element= rebuild each
+   record (a =STRUCT_typed= one with its members decoded). A Write Tag's data beyond its elements
+   is ignored, as a controller does: pycomm3 1.2.16 sends its single Write Tag twice in a row
+   (=logix_driver.py:1230-1231= builds the message, resets =_msg_setup=, and sending appends it
+   again: =packets/base.py:134-138=). Statuses: 0x13 not enough data, 0x15 a fragment beyond the
+   elements, 0xFF/0x2107 another handle, 0xFF/0x2105 beyond the tag. Tests:
+   =udt_test.py::test_logix_udt_write= (cpppo's client, ExampleSensor UDT, 250-byte fragments)
+   and =logix_string_test.py::test_logix_string_written_in_fragments=. Atomic arrays: backlog.
+** DONE Inconsistent declarations (decision 3): keep refusing the whole tag list
 ** DONE LOGIX_STRING written through cpppo's client (=5387dd2=: the test's =write()= uses =client.write=)
 ** DONE Nit: =3395dc4= takes bytes (a Python 2 str) in =LOGIX_STRING.record= as they are
 ** TODO =make nix-grid=; =make nix-test-readme= (README.org changed); open our PR
