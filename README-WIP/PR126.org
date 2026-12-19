@@ -25,7 +25,8 @@
    the Template class as Read Template.
 
 * Test results
-** TODO =make nix-grid= on =feature-logix-taglist= (Russell's commits merged with master =722e93b=)
+** DONE =make nix-grid= on =feature-logix-taglist= at =cdfddab= (2026-12-19): all pass
+py27 133 passed, 10 skipped; py311-py314 139 passed, 11 skipped (master: 111 and 117).
 ** TODO Again after our fixes
 
 * Findings
@@ -47,7 +48,7 @@ no CI or packaging changes.
 | taglist.py:374 =listing()=     | The cache key =(id(symbol), len(symbol))= can repeat: =lookup_reset()= rebinds =symbol= (device.py:167), and CPython can reuse the id. The same tag count then serves a stale list (multi-server test runs). | Keep a reference to the dict (compare with =is=), or invalidate from =lookup_reset()=/=redirect_tag()= |
 | device.py:332, taglist.py:431  | Every 0x4C/0x03 request on =@0x6C/n= goes to the Template, so a tag placed in class 0x6C can't be read numerically. The PR discloses this. | Route to Template only if =lookup(0x6C, n)= is None; add a test |
 | logix.py:406 (STRUCT write)    | The split into whole records is right, but untested for =udt.STRUCT_typed=; a fragment with a mid-element offset asserts. | Test a UDT write; document whole-element writes |
-| taglist.py:351 =served_tags()= | Iterates =device.symbol= unlocked. Fine while tags are only set up at startup. | A comment, or a =list()= snapshot |
+| taglist.py:351 =served_tags()= | (Withdrawn: it already snapshots =list( device.symbol.items() )=, which CPython builds without releasing the GIL.) | None |
 
 ** Nits
 - =parser.py:470= =LOGIX_STRING.record=: =.encode('iso-8859-1')= on a non-ASCII Python 2 =str= raises.
@@ -133,13 +134,18 @@ So #126's change at logix.py:406 fixes it (run on the Linux test host, with #126
 ** DONE Decide: build on Russell's commits ourselves (copyright assigned in #125)
 ** DONE Branch =feature-logix-taglist= from =ac4f245= (his commits unchanged); merge master in
 ** DONE Post the comment below on #126
-** TODO =make nix-grid= on the branch, before our changes
-** TODO Cache key: keep a reference to =device.symbol= (taglist.py:374)
-** TODO Route 0x4C/0x03 on =@0x6C/n= to Template only when no Object exists there; test a tag at =@0x6C/n=
+** DONE =make nix-grid= on the branch, before our changes
+** DONE Cache key: =8fb3181= keys the cache on =served_tags()= itself (all =build()= depends on),
+   rather than holding a reference to =device.symbol=, which would still miss a tag replaced in the
+   same dict. =test_tag_list_follows_the_served_tags= fails without it (=['Alpha'] == ['Beta']=).
+** DONE Routing: =46d48d4= adds =Object.class_routed_virtual=; Template's 0x4C/0x03 go to the class
+   only when no Object exists at =@0x6C/n=; Symbol's 0x55 stays =class_routed= (always).
+   =test_tags_placed_in_the_symbol_and_template_classes= fails without it (the Read Tag to
+   =@0x6C/5/1= can't be parsed). Affected suites pass on py313 and py27 (32 tests).
 ** TODO STRUCT writes: =STRUCT_typed= write test via =client.write= (from =repro/struct_write_server.py=),
    decoded members in step, 0x13 for a short record, whole-element note
 ** TODO LOGIX_STRING written through cpppo's client as well as pylogix
-** TODO Nits: Python 2 =encode= in =LOGIX_STRING.record=; snapshot in =served_tags()=
+** TODO Nit: Python 2 =encode= in =LOGIX_STRING.record=
 ** TODO =make nix-grid=; =make nix-test-readme= (README.org changed); open our PR
 ** TODO Merge (=--no-ff=); close #125; comment on #43 #44 #88 #103 #104 #115
 ** TODO Follow-ups: class-aware service parsing; #123 reworked on taglist; pycomm3 tests
