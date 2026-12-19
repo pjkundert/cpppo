@@ -31,7 +31,7 @@ enip.device	-- support for implementing an EtherNet/IP device Objects and Attrib
 
 """
 __all__				= ['dialect', 'lookup_reset', 'lookup', 'resolve', 'resolve_element',
-                                   'redirect_tag', 'resolve_tag',
+                                   'redirect_tag', 'resolve_tag', 'subscript_tag',
                                    'parse_int', 'parse_path', 'parse_path_elements', 'parse_path_component',
                                    'port_link', 'parse_route_path', 'parse_connection_path',
                                    'RequestUnrecognized', 'Object', 'Attribute',
@@ -256,13 +256,18 @@ def resolve( path, attribute=False ):
                             key, result[key], working[key], term, path['segment'] )
                     result[key]	= working.pop( key ) # single 'class'/'instance'/'attribute' seg.
             if working:
-                assert 'symbolic' in working, \
-                    ( "Unrecognized symbolic name %r found in path %r" % ( tag, path['segment'] )
-                      if tag
-                      else "Invalid term %r found in path %r" % ( working, path['segment'] ))
-                if tag:
-                    tag	       += u'.'
-                tag	       += working['symbolic']
+                if tag and 'element' in working and 'symbolic' not in working:
+                    # An element of a symbolic name not (yet) a known Tag is part of its name; eg. a
+                    # member of an array of structures "Line.Station[1].Status" (see subscript_tag)
+                    tag		= subscript_tag( tag, working['element'] )
+                else:
+                    assert 'symbolic' in working, \
+                        ( "Unrecognized symbolic name %r found in path %r" % ( tag, path['segment'] )
+                          if tag
+                          else "Invalid term %r found in path %r" % ( working, path['segment'] ))
+                    if tag:
+                        tag    += u'.'
+                    tag	       += working['symbolic']
                 working		= None
                 tag_canonical	= canonicalize_tag( tag )
                 if tag_canonical in symbol:
@@ -294,13 +299,34 @@ def resolve_element( path ):
     """Resolve an element index tuple from the path; defaults to (0, ) (the 0th element of a
     single-dimensional array).
 
+    An element that resolve folds into a Tag's name (eg. the [1] in "Line.Station[1].Status.State")
+    is not an index; the first element after the Tag is resolved (or after a numeric address) is.
+
     """
-    element		= []
+    tag				= u''		# None once resolved; like resolve, ignore later names
     for term in path['segment']:
-        if 'element' in term:
-            element.append( term['element'] )
-            break
-    return tuple( element ) if element else (0, )
+        if 'element' in term and not tag:
+            return ( term['element'], )
+        if tag is None:
+            continue
+        if 'symbolic' in term:
+            tag			= ( tag + u'.' if tag else u'' ) + term['symbolic']
+        elif 'element' in term:
+            tag			= subscript_tag( tag, term['element'] )
+        if tag and canonicalize_tag( tag ) in symbol:
+            tag			= None
+    return (0, )
+
+
+def subscript_tag( tag, element ):
+    """Append an element to a symbolic Tag name, in Logix form: "Station" + 1 --> "Station[1]", and a
+    further element adds a dimension: "Station[1]" + 2 --> "Station[1,2]".  Thus, a Tag may name a
+    member within an array of structures, eg. "Line.Station[1].Status.State=INT".
+
+    """
+    if tag.endswith( u']' ):
+        return u"%s,%d]" % ( tag[:-1], element )
+    return u"%s[%d]" % ( tag, element )
 
 def parse_int( x, base=10 ):
     """Try parsing in the target base, but then also try deducing the base (eg. if we are provided with
