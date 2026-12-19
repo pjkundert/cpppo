@@ -29,6 +29,7 @@ def test_logix_string_record():
     assert raw[8:] == b'\x00' * 80
     assert parser.LOGIX_STRING.decode( record ) == 'R-17'
     assert parser.LOGIX_STRING.decode( parser.LOGIX_STRING.record()) == ''
+    assert parser.LOGIX_STRING.decode( parser.LOGIX_STRING.record( b'caf\xe9' )) == u'caf\xe9'
     with pytest.raises( AssertionError ):
         parser.LOGIX_STRING.record( 'x' * 83 )
 

@@ -485,8 +485,9 @@ class LOGIX_STRING( STRUCT ):
 
     @classmethod
     def record( cls, value='' ):
-        """An element holding the str value (ISO-8859-1, up to 82 characters)."""
-        encoded			= value.encode( 'iso-8859-1' )
+        """An element holding the value (up to 82 characters): a str (encoded as ISO-8859-1), or bytes as
+        they are (eg. a Python 2 str, which would otherwise be decoded as ASCII first)."""
+        encoded			= value if isinstance( value, bytes ) else value.encode( 'iso-8859-1' )
         assert len( encoded ) <= cls.DATA_SIZE, \
             "Logix STRING must be <= %d characters; %r" % ( cls.DATA_SIZE, value )
         raw			= DINT.produce( len( encoded )) + encoded
