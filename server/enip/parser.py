@@ -467,6 +467,40 @@ class STRING( STRUCT ):
         return result
 
 
+class LOGIX_STRING( STRUCT ):
+    """The built-in Logix STRING structure, template handle 0x0FCE:
+
+        .LEN				DINT		4
+        .DATA				SINT[82]	82
+        (pad)						2
+
+    A Logix Controller answers a Read Tag of a STRING tag with this STRUCT (type 0x02A0), not with a
+    CIP STRING (0x00D0) or SSTRING (0x00DA), and clients (eg. pylogix) decode text only from it.  As
+    for any STRUCT Attribute, each element is a record holding its raw encoding in .data.input.
+
+    """
+    structure_tag		= 0x0FCE
+    struct_calcsize		= 88
+    DATA_SIZE			= 82
+
+    @classmethod
+    def record( cls, value='' ):
+        """An element holding the str value (ISO-8859-1, up to 82 characters)."""
+        encoded			= value.encode( 'iso-8859-1' )
+        assert len( encoded ) <= cls.DATA_SIZE, \
+            "Logix STRING must be <= %d characters; %r" % ( cls.DATA_SIZE, value )
+        raw			= DINT.produce( len( encoded )) + encoded
+        return dotdict( data=dotdict( input=raw + b'\x00' * ( cls.struct_calcsize - len( raw ))))
+
+    @classmethod
+    def decode( cls, record ):
+        """The str value held by an element."""
+        raw			= octets_encode( record.data.input )
+        length			= struct.unpack( '<i', raw[:4] )[0]
+        assert 0 <= length <= cls.DATA_SIZE, "Invalid Logix STRING LEN %d" % length
+        return raw[4:4+length].decode( 'iso-8859-1' )
+
+
 class IPADDR( UDINT ):
     """Acts alot like a UDINT, but .produce takes an optional string value, and parses a
     UDINT to produce an IPv4 dotted-quad address string.

@@ -1168,6 +1168,7 @@ def main(
             "LREAL":	( parser.LREAL,  0.0 ),
             "SSTRING":	( parser.SSTRING, '' ),
             "STRING":	( parser.STRING, '' ),
+            "LOGIX_STRING": ( parser.LOGIX_STRING, parser.LOGIX_STRING.record ),
         }
         assert tag_type in typenames, \
             "Invalid tag type %r; must be one of %r" % ( tag_type, list( typenames ))
@@ -1222,6 +1223,9 @@ def main(
                 type_cls= tag_class,
                 default	= tag_default if tag_size == 1 else [tag_default] * tag_size
             )
+            if callable( tag_default ):
+                # Each STRUCT element is a record; even one element is held in a list
+                attr_kwds['default'] = [ tag_default() for _ in range( tag_size ) ]
             if attribute_kwds: # caller may have provided name, type_cls, default, ...
                 attr_kwds.update( attribute_kwds )
             attribute		= attr_cls( **attr_kwds )

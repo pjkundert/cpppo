@@ -399,8 +399,20 @@ class Logix( Message_Router ):
                 }
                 assert data[context].type in allowed_tag_types.get(
                     attribute.parser.tag_type, (attribute.parser.tag_type,) ), \
-                    "Tag type %d in request doesn't fit within Attribute type %d" % ( 
+                    "Tag type %d in request doesn't fit within Attribute type %d" % (
                         data[context].type, attribute.parser.tag_type )
+                if attribute.parser.tag_type == STRUCT.tag_type:
+                    # A STRUCT write carries the structure handle, and one run of raw data for all
+                    # the elements written.  Split it into the record each element is held as.
+                    assert data[context].get( 'structure_tag' ) == attribute.parser.structure_tag, \
+                        "Structure handle %r in request doesn't match Attribute's 0x%04X" % (
+                            data[context].get( 'structure_tag' ), attribute.parser.structure_tag )
+                    raw		= octets_encode( data[context].data.input )
+                    siz		= attribute.parser.struct_calcsize
+                    assert raw and len( raw ) % siz == 0, \
+                        "STRUCT data of %d bytes is not whole %d-byte elements" % ( len( raw ), siz )
+                    data[context].data = [ dotdict( data=dotdict( input=raw[i:i+siz] ))
+                                           for i in range( 0, len( raw ), siz ) ]
             else:
                 raise AssertionError( "Unhandled Service Reply" )
 

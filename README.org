@@ -196,7 +196,9 @@
 
     The available types are SINT (8-bit), INT (16-bit), DINT (32-bit) integer,
     and REAL (32-bit float).  BOOL (8-bit, bit #0), SSTRING and STRING are also
-    supported.
+    supported.  SSTRING and STRING are the CIP string types; LOGIX_STRING is the
+    STRING structure a Logix Controller serves (a DINT LEN and 82 characters),
+    which clients such as pylogix read as text.
 
 *** EtherNet/IP Controller Object Configuration
 
