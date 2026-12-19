@@ -246,6 +246,13 @@ class STRUCT_typed( parser.STRUCT ):
     def struct_calcsize( self ):
         return self.data_type["data_type"]["template"]["structure_size"]
     
+    def element( self, raw ):
+        """The record holding one element's raw encoding in .data.input, and the UDT's members decoded
+        from it, as parsing it would (see terminate)."""
+        record			= super( STRUCT_typed, self ).element( raw )
+        record.update( self.tag_encoder.parse( raw, self.structure_array_type ))
+        return record
+
     def produce( self, value, **kwds ):
         """Encode the supplied UDT value into a raw data.input payload."""
         value.data.input	= self.tag_encoder.produce( value, self.structure_array_type )

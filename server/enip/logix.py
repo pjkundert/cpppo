@@ -43,8 +43,9 @@ from ...automata import ( decide, rememberable )
 from ... import misc
 from .device import ( Object, Attribute,
                       Message_Router, Connection_Manager, Identity, TCPIP, Logical_Segments,
-                      resolve_element, resolve_tag, resolve, redirect_tag, lookup )
-from . import ucmm
+                      resolve_element, resolve_tag, resolve, redirect_tag, lookup,
+                      lookup_class_routed )
+from . import ucmm, taglist
 from .parser import ( BOOL, ULINT, LINT, UDINT, DINT, UINT, INT, USINT, SINT, STRUCT, STRING,
                       LREAL, REAL, EPATH, typed_data, octets_encode,
                       move_if, octets_drop, octets_noop, enip_format, status )
@@ -160,6 +161,50 @@ class Logix( Message_Router ):
     WR_FRG_CTX			= "write_frag"
     WR_FRG_REQ			= 0x53
     WR_FRG_RPY			= WR_FRG_REQ | 0x80
+
+    def struct_write_elements( self, attribute, data, context ):
+        """Turn a STRUCT Write Tag [Fragmented]'s raw data into the whole elements it covers, as the
+        records data[context].data, beginning at an element (at data[context].offset, if fragmented).
+
+        A STRUCT write carries the structure handle, and one run of raw data.  A Write Tag carries
+        all of its elements; a Write Tag Fragmented carries the bytes at its byte .offset, which may
+        begin and end anywhere within the elements (eg. pycomm3 splits a write at its connection
+        size).  So, merge the data into the elements it covers.  A Write Tag's data beyond its
+        elements is ignored, as a Controller does (pycomm3 sends its single Write Tag twice in a
+        row).  Raise an Exception with .status 0xFF/0x2107 for another structure's handle, 0x13 for
+        too little data, 0x15 for a fragment beyond the elements, or 0xFF/0x2105 for data beyond the
+        end of the Tag.  (Not atomic with respect to another write to the same elements.)
+
+        """
+        assert data[context].get( 'structure_tag' ) == attribute.parser.structure_tag, \
+            "Structure handle %r in request doesn't match Attribute's 0x%04X" % (
+                data[context].get( 'structure_tag' ), attribute.parser.structure_tag )
+        siz			= attribute.parser.struct_calcsize
+        raw			= octets_encode( data[context].data.input )
+        base			= resolve_element( data.path )[0]
+        total			= data[context].get( 'elements', len( attribute ) - base ) * siz
+        fragmented		= data.service == self.WR_FRG_RPY
+        off			= ( data[context].get( 'offset' ) or 0 ) if fragmented else 0
+        if not fragmented:
+            raw			= raw[:total]
+        short			= not raw or ( not fragmented and len( raw ) < total )
+        if short or off + len( raw ) > total:
+            data.status		= 0x13 if short else 0x15 # Not enough, or too much data
+            data.pop( 'status_ext', None )
+            raise AssertionError( "STRUCT data of %d bytes at offset %d doesn't fill %d bytes" % (
+                len( raw ), off, total ))
+        first			= base + off // siz
+        skip			= off % siz
+        count			= ( skip + len( raw ) + siz - 1 ) // siz
+        if first + count > len( attribute ):
+            data.status_ext	= {'size': 1, 'data': [ 0x2105 ]} # Number of elements beyond end of tag
+            raise AssertionError( "STRUCT data beyond the end of %s" % ( attribute, ))
+        old			= b''.join( octets_encode( r.data.input ) for r in attribute[first:first+count] )
+        new			= old[:skip] + raw + old[skip+len( raw ):]
+        data[context].data	= [ attribute.parser.element( new[i:i+siz] )
+                                    for i in range( 0, len( new ), siz ) ]
+        if fragmented:
+            data[context].offset= ( first - base ) * siz # Whole elements, from an element boundary
 
     def reply_elements( self, attribute, data, context ):
         """Given an attribute, a data.service specifying a Read/Write Tag [Fragmented] reply, a
@@ -399,8 +444,10 @@ class Logix( Message_Router ):
                 }
                 assert data[context].type in allowed_tag_types.get(
                     attribute.parser.tag_type, (attribute.parser.tag_type,) ), \
-                    "Tag type %d in request doesn't fit within Attribute type %d" % ( 
+                    "Tag type %d in request doesn't fit within Attribute type %d" % (
                         data[context].type, attribute.parser.tag_type )
+                if attribute.parser.tag_type == STRUCT.tag_type:
+                    self.struct_write_elements( attribute, data, context )
             else:
                 raise AssertionError( "Unhandled Service Reply" )
 
@@ -561,10 +608,17 @@ class Logix( Message_Router ):
 
 
 def __read_tag():
-    """Read Tag Service"""
+    """Read Tag Service.  The same service code addressed to the Template Object is Read Template:
+    a UDINT byte offset and UINT byte count, into .read_template."""
     srvc			= USINT(	 	  	context='service' )
     srvc[True]		= path	= EPATH(			context='path' )
-    path[True]			= UINT(		'elements', 	context='read_tag',   extension='.elements',
+    tmpl			= UDINT(	'offset',	context=taglist.Template.RD_TPL_CTX, extension='.offset' )
+    tmpl[True]			= UINT(		'count',	context=taglist.Template.RD_TPL_CTX, extension='.count',
+                                        terminal=True )
+    path[None]			= decide(	'template',	state=tmpl,
+        predicate=lambda path=None, data=None, **kwds: isinstance( lookup_class_routed(
+            data[path+'.path' if path else 'path'], Logix.RD_TAG_REQ ), taglist.Template ))
+    path[None]			= UINT(		'elements', 	context='read_tag',   extension='.elements',
                                         terminal=True )
     return srvc
 Logix.register_service_parser( number=Logix.RD_TAG_REQ, name=Logix.RD_TAG_NAM,
@@ -728,13 +782,15 @@ def setup_tag( key, val ):
         if instance is None:
             # Instance doesn't exist; we'll need to instantiate the right Object Class.
             class_meta		= lookup( cls )
-            if class_meta:
+            if class_meta and not ( getattr( class_meta, 'class_routed', () )
+                                    or getattr( class_meta, 'class_routed_virtual', () )):
                 class_type 	= class_meta.__class__
             else:
-                # Nope, no Class "meta" object.  Create class Object on-the-fly, derived
-                # from our Message Router CIP Object's class.  Thus, these dynamically
-                # created Objects will understand all of the esoteric *Logix (or whatever
-                # Message Router's) services (eg. Read Tag [Fragmented]).
+                # Nope, no Class "meta" object (or it answers only its own services for its
+                # instances, eg. the Logix Symbol or Template Object).  Create class Object
+                # on-the-fly, derived from our Message Router CIP Object's class.  Thus, these
+                # dynamically created Objects will understand all of the esoteric *Logix (or
+                # whatever Message Router's) services (eg. Read Tag [Fragmented]).
                 class_type	= type( 'Class %5d/0x%04X' % ( cls, cls ),
                                   ( lookup( 0x02, 0 ).__class__,),
                                   {'class_id': cls} )
@@ -842,6 +898,16 @@ def setup( **kwds ):
             logsegs		= kwds.get( 'logical_segments',		Logical_Segments )
             if logsegs:
                 logsegs( instance_id=1 )	# Class 0xAC, Instance 1 -- Logical Segments
+
+        # The tag list; these class Objects answer for all their instances (see enip.taglist)
+        if not lookup( 0x6B, 0 ):
+            symbols		= kwds.get( 'symbol_class',		taglist.Symbol )
+            if symbols:
+                symbols( instance_id=0 )	# Class 0x6B, Instance 0 -- Symbol (the Tags)
+        if not lookup( 0x6C, 0 ):
+            templates		= kwds.get( 'template_class',		taglist.Template )
+            if templates:
+                templates( instance_id=0 )	# Class 0x6C, Instance 0 -- Template (their structures)
 
         if not setup.ucmm:
             setup.ucmm		= kwds.get( 'UCMM_class', 		ucmm.UCMM )()

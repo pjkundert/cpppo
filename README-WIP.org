@@ -33,6 +33,13 @@ summary lines here. Two branches that each add an item at the same place will co
 None.
 
 * Done
+** DONE PR #126: Logix tag list, LOGIX_STRING, structure member paths (Russell Wing)
+[[file:README-WIP/PR126.org][Detail]]. Russell's three commits (copyright assigned in #125), with
+our fixes, in our PR #129: the tag list cache key, Template routing only for virtual instances,
+STRUCT writes merged into the elements they cover (fragments within elements; a Write Tag's excess
+ignored), and decoded UDT members kept in step. Fixes master's STRUCT write store. Merged with
+=--no-ff= through #129, which marks #126 merged. Advances #43 #44 #49 #88 #103 #104 #115.
+
 ** DONE PR #128: local test grid; GitHub CI only on pull requests and master
 [[file:README-WIP/PR128.org][Detail]]. =make nix-grid= runs the suite on every interpreter, in
 parallel where each run can have a private network namespace. GitHub CI no longer runs on pushes

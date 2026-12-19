@@ -345,6 +345,11 @@ class STRUCT( dfa, state ):
         result		       += encoded
         return result
 
+    def element( self, raw ):
+        """The record holding one element's raw encoding, as a STRUCT Attribute keeps each element: in
+        .data.input.  A derived class may decode more from it (eg. a udt.STRUCT_typed's members)."""
+        return dotdict( data=dotdict( input=raw ))
+
 
 class SSTRING( STRUCT ):
     """Parses/produces a EtherNet/IP Short String:
@@ -465,6 +470,41 @@ class STRING( STRUCT ):
         if value.length % 2:
             result	       += b'\x00' # pad, if length is odd
         return result
+
+
+class LOGIX_STRING( STRUCT ):
+    """The built-in Logix STRING structure, template handle 0x0FCE:
+
+        .LEN				DINT		4
+        .DATA				SINT[82]	82
+        (pad)						2
+
+    A Logix Controller answers a Read Tag of a STRING tag with this STRUCT (type 0x02A0), not with a
+    CIP STRING (0x00D0) or SSTRING (0x00DA), and clients (eg. pylogix) decode text only from it.  As
+    for any STRUCT Attribute, each element is a record holding its raw encoding in .data.input.
+
+    """
+    structure_tag		= 0x0FCE
+    struct_calcsize		= 88
+    DATA_SIZE			= 82
+
+    @classmethod
+    def record( cls, value='' ):
+        """An element holding the value (up to 82 characters): a str (encoded as ISO-8859-1), or bytes as
+        they are (eg. a Python 2 str, which would otherwise be decoded as ASCII first)."""
+        encoded			= value if isinstance( value, bytes ) else value.encode( 'iso-8859-1' )
+        assert len( encoded ) <= cls.DATA_SIZE, \
+            "Logix STRING must be <= %d characters; %r" % ( cls.DATA_SIZE, value )
+        raw			= DINT.produce( len( encoded )) + encoded
+        return dotdict( data=dotdict( input=raw + b'\x00' * ( cls.struct_calcsize - len( raw ))))
+
+    @classmethod
+    def decode( cls, record ):
+        """The str value held by an element."""
+        raw			= octets_encode( record.data.input )
+        length			= struct.unpack( '<i', raw[:4] )[0]
+        assert 0 <= length <= cls.DATA_SIZE, "Invalid Logix STRING LEN %d" % length
+        return raw[4:4+length].decode( 'iso-8859-1' )
 
 
 class IPADDR( UDINT ):

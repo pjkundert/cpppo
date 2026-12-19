@@ -189,9 +189,22 @@
     associated with:
     : Motor_Velocity@0x93/3/10=REAL
 
+    A Tag may name a member of an element of an array of structures, by its
+    Logix name; a client reads it by that name.  Clients such as pylogix first
+    read element 0's member to learn its type, so also declare that one:
+    : Line.Station[0].Status.State=INT Line.Station[1].Status.State=INT
+
     The available types are SINT (8-bit), INT (16-bit), DINT (32-bit) integer,
     and REAL (32-bit float).  BOOL (8-bit, bit #0), SSTRING and STRING are also
-    supported.
+    supported.  SSTRING and STRING are the CIP string types; LOGIX_STRING is the
+    STRING structure a Logix Controller serves (a DINT LEN and 82 characters),
+    which clients such as pylogix read as text.
+
+    The simulator also answers a Logix tag list request (eg. pylogix's
+    =GetTagList=), from the Tags it serves: each Tag, program and structure
+    its name implies, eg. =Program:Cell_1.Shift.Total=DINT= lists the program
+    =Program:Cell_1=, holding a structure =Shift= with a DINT member =Total=.
+    See =cpppo/server/enip/taglist.py=.
 
 *** EtherNet/IP Controller Object Configuration
 

@@ -31,7 +31,7 @@ enip.device	-- support for implementing an EtherNet/IP device Objects and Attrib
 
 """
 __all__				= ['dialect', 'lookup_reset', 'lookup', 'resolve', 'resolve_element',
-                                   'redirect_tag', 'resolve_tag',
+                                   'redirect_tag', 'resolve_tag', 'subscript_tag', 'lookup_class_routed',
                                    'parse_int', 'parse_path', 'parse_path_elements', 'parse_path_component',
                                    'port_link', 'parse_route_path', 'parse_connection_path',
                                    'RequestUnrecognized', 'Object', 'Attribute',
@@ -256,13 +256,18 @@ def resolve( path, attribute=False ):
                             key, result[key], working[key], term, path['segment'] )
                     result[key]	= working.pop( key ) # single 'class'/'instance'/'attribute' seg.
             if working:
-                assert 'symbolic' in working, \
-                    ( "Unrecognized symbolic name %r found in path %r" % ( tag, path['segment'] )
-                      if tag
-                      else "Invalid term %r found in path %r" % ( working, path['segment'] ))
-                if tag:
-                    tag	       += u'.'
-                tag	       += working['symbolic']
+                if tag and 'element' in working and 'symbolic' not in working:
+                    # An element of a symbolic name not (yet) a known Tag is part of its name; eg. a
+                    # member of an array of structures "Line.Station[1].Status" (see subscript_tag)
+                    tag		= subscript_tag( tag, working['element'] )
+                else:
+                    assert 'symbolic' in working, \
+                        ( "Unrecognized symbolic name %r found in path %r" % ( tag, path['segment'] )
+                          if tag
+                          else "Invalid term %r found in path %r" % ( working, path['segment'] ))
+                    if tag:
+                        tag    += u'.'
+                    tag	       += working['symbolic']
                 working		= None
                 tag_canonical	= canonicalize_tag( tag )
                 if tag_canonical in symbol:
@@ -294,13 +299,60 @@ def resolve_element( path ):
     """Resolve an element index tuple from the path; defaults to (0, ) (the 0th element of a
     single-dimensional array).
 
+    An element that resolve folds into a Tag's name (eg. the [1] in "Line.Station[1].Status.State")
+    is not an index; the first element after the Tag is resolved (or after a numeric address) is.
+
     """
-    element		= []
+    tag				= u''		# None once resolved; like resolve, ignore later names
     for term in path['segment']:
-        if 'element' in term:
-            element.append( term['element'] )
-            break
-    return tuple( element ) if element else (0, )
+        if 'element' in term and not tag:
+            return ( term['element'], )
+        if tag is None:
+            continue
+        if 'symbolic' in term:
+            tag			= ( tag + u'.' if tag else u'' ) + term['symbolic']
+        elif 'element' in term:
+            tag			= subscript_tag( tag, term['element'] )
+        if tag and canonicalize_tag( tag ) in symbol:
+            tag			= None
+    return (0, )
+
+
+def subscript_tag( tag, element ):
+    """Append an element to a symbolic Tag name, in Logix form: "Station" + 1 --> "Station[1]", and a
+    further element adds a dimension: "Station[1]" + 2 --> "Station[1,2]".  Thus, a Tag may name a
+    member within an array of structures, eg. "Line.Station[1].Status.State=INT".
+
+    """
+    if tag.endswith( u']' ):
+        return u"%s,%d]" % ( tag[:-1], element )
+    return u"%s[%d]" % ( tag, element )
+
+
+def lookup_class_routed( path, service ):
+    """If the path addresses an Object class whose class instance answers this service for all of its
+    instances (Object.class_routed), or for the addressed instance because it doesn't exist as an
+    Object (Object.class_routed_virtual), return that class instance; otherwise None.  The class
+    segment may follow one symbolic scope segment, eg. [{'symbolic': 'Program:Main'}, {'class':
+    0x6B}, ...].
+
+    """
+    segments			= path.get( 'segment' ) if path else None
+    if not segments or service is None:
+        return None
+    lead			= 1 if 'symbolic' in segments[0] and len( segments ) > 1 else 0
+    if 'class' not in segments[lead]:
+        return None
+    target			= lookup( segments[lead]['class'], 0 )
+    if service in getattr( target, 'class_routed', () ):
+        return target
+    if service in getattr( target, 'class_routed_virtual', () ):
+        following		= segments[lead+1] if len( segments ) > lead + 1 else {}
+        instance		= following.get( 'instance', 0 )
+        if not instance or lookup( target.class_id, instance ) is None:
+            return target
+    return None
+
 
 def parse_int( x, base=10 ):
     """Try parsing in the target base, but then also try deducing the base (eg. if we are provided with
@@ -825,6 +877,19 @@ class Object( object ):
 
     """
     max_instance		= 0
+
+    # The service codes the class instance (0) answers for all of the class' instances, which need not
+    # exist as Objects, beneath an optional leading symbolic scope (eg. a Logix "Program:<name>").  Eg.
+    # the Logix Symbol Object's Get_Instance_Attribute_List ("list the instances from N on"), whose
+    # instances are the Tags.  The class instance answers these even for an instance that exists as
+    # an Object (eg. a Tag placed at @0x6B/8/1).  See lookup_class_routed.
+    class_routed		= ()
+
+    # The service codes the class instance answers for those of its instances that don't exist as
+    # Objects; eg. the Logix Template Object's Read Template, whose instances are the structure
+    # types.  A request to an instance that does exist (eg. a Tag placed at @0x6C/5/1) is routed to
+    # it, as usual, as is any other service.
+    class_routed_virtual	= ()
 
     # A derived class may specify its own parser and lock (and service, transit, used for logging)
     # This would be necessary if the same service numbers are used for different services.
@@ -1621,6 +1686,9 @@ class Message_Router( Object ):
         target			= None
         if 'path' not in data:
             return target
+        target			= lookup_class_routed( data.path, data.get( 'service' ))
+        if target is not None:
+            return target
         try:
             path,ids		= None,None
             path		= data.path
@@ -2284,8 +2352,9 @@ class Connection_Manager( Object ):
             if log.isEnabledFor( logging.DETAIL ):
                 log.detail( "%s Routing request to target Object at address %s", self, enip_format( targetpath ))
             # We have the service and path. Find the target Object (see state_multiple_service.closure)
-            ids			= resolve( targetpath.path )
-            target		= lookup( *ids )
+            target		= lookup_class_routed( targetpath.path, targetpath.get( 'service' ))
+            ids			= ( target.class_id, 0, None ) if target is not None else resolve( targetpath.path )
+            target		= target or lookup( *ids )
             if log.isEnabledFor( logging.DETAIL ):
                 log.detail( u"{} Found target object for address {} resolves to {}: {!r}".format(
                     self,

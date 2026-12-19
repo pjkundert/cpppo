@@ -1,0 +1,260 @@
+#+TITLE: PR #126: Logix simulator structure member paths, Logix STRING, and the tag list
+#+STARTUP: content
+#+TODO: TODO NEXT WAIT | DONE DROP
+
+[[file:../README-WIP.org][WIP index]]. https://github.com/pjkundert/cpppo/pull/126 (offered in issue #125)
+
+* Summary
+| Author    | Russell Wing (russwing), "Generated with Claude Code"                 |
+| Commits   | 73c6b8c, 36619e6, ac4f245 on master bce7a50                           |
+| Size      | +1251/-23 in 9 files (new: taglist.py, three test files)              |
+| Copyright | Assigned to Dominion R&D Corp. in each commit message (agreed in #125) |
+| Merge     | Clean against master; textually clean with #122, #123, #124           |
+| CI        | Runs on our own PR for the branch                                     |
+| Plan      | Build on it ourselves: branch =feature-logix-taglist= (2026-12-19)    |
+| Advances  | #43 #44 #49 #88 #103 #104 #115 #125                                   |
+
+1. *Members of arrays of structures.* =device.resolve()= folds an element segment that follows a
+   not-yet-known symbolic name into the tag name, so =Line.Station[1].Status.State= resolves. A
+   path that resolved before resolves the same way. =resolve_element()= skips the folded elements.
+2. *LOGIX_STRING.* A new =parser.LOGIX_STRING= (STRUCT 0x02A0, handle 0x0FCE, 88 bytes). STRUCT
+   writes in =Logix.request= now check the handle and split the data into per-element records.
+3. *The tag list.* =taglist.py= adds the Symbol (0x6B) Get_Instance_Attribute_List, and the
+   Template (0x6C) Get_Attribute_List and Read Template, with 0x06 paging. Routing goes through the
+   new =Object.class_routed= and =lookup_class_routed()=. The Read Tag parser parses a request to
+   the Template class as Read Template.
+
+* Test results
+** DONE =make nix-grid= on =feature-logix-taglist= at =cdfddab= (2026-12-19): all pass
+py27 133 passed, 10 skipped; py311-py314 139 passed, 11 skipped (master: 111 and 117).
+** DONE Again after our fixes, at =fde82a2= (2026-12-19): all pass
+py27 137 passed, 10 skipped; py311-py314 143 passed, 11 skipped.
+
+* Findings
+Static review; the findings below were verified against the code.
+Nothing suspicious: no subprocess, network, eval/exec or file-write use, no new dependencies, and
+no CI or packaging changes.
+
+** No regressions found
+- Symbolic reads are not hijacked: =lookup_class_routed()= needs a class segment at index 0, or 1
+  after one leading symbolic scope segment.
+- =resolve()= changes only paths that used to fail the "Unrecognized symbolic name" assertion.
+- Tags placed at =@0x6B/n/...= (as in =udt_test.py=) still get Logix-derived instances, and Read
+  Tag (0x4C) isn't in Symbol's =class_routed=.
+- =main.py=: only =LOGIX_STRING.record= is a callable default; every other default is a scalar.
+
+** Should fix
+| Where                          | Problem                                                                 | Fix                                              |
+|--------------------------------+-------------------------------------------------------------------------+--------------------------------------------------|
+| taglist.py:374 =listing()=     | The cache key =(id(symbol), len(symbol))= can repeat: =lookup_reset()= rebinds =symbol= (device.py:167), and CPython can reuse the id. The same tag count then serves a stale list (multi-server test runs). | Keep a reference to the dict (compare with =is=), or invalidate from =lookup_reset()=/=redirect_tag()= |
+| device.py:332, taglist.py:431  | Every 0x4C/0x03 request on =@0x6C/n= goes to the Template, so a tag placed in class 0x6C can't be read numerically. The PR discloses this. | Route to Template only if =lookup(0x6C, n)= is None; add a test |
+| logix.py:406 (STRUCT write)    | The split into whole records is right, but untested for =udt.STRUCT_typed=; a fragment with a mid-element offset asserts. | Test a UDT write; document whole-element writes |
+| taglist.py:351 =served_tags()= | (Withdrawn: it already snapshots =list( device.symbol.items() )=, which CPython builds without releasing the GIL.) | None |
+
+** Nits
+- =parser.py:470= =LOGIX_STRING.record=: =.encode('iso-8859-1')= on a non-ASCII Python 2 =str= raises.
+- One inconsistent tag disables the whole list (status 0x0C). Consider listing the consistent subset.
+- Template attribute 3, the member scope octets, the program symbol type 0x1068 and the handle
+  checksum are estimates (the docstring says so).
+
+* =lookup_class_routed= (decided 2026-12-19: keep it, with the refinement)
+*What it does.* =Object.class_routed= lists the services a class's instance-0 Object answers for
+every instance of the class. =lookup_class_routed(path, service)= (device.py:332 in the PR)
+returns that class Object when the path's class segment (optionally after one symbolic scope,
+eg. ="Program:Main"=) names such a class. =Message_Router.route= (connected requests, and each
+request in a Multiple Service Packet) and the Connection Manager's unconnected send both check
+it before =resolve()=/=lookup()=. =Symbol= (0x6B) routes 0x55, and =Template= (0x6C) routes 0x4C
+and 0x03.
+
+*Why routing to the class is right.* The Symbol and Template instances are virtual: they are the
+tags and their structure types, computed from =device.symbol= by =listing()=. 0x55 means "list
+the instances from N on", and a controller answers it for any N, whether or not instance N exists.
+Materializing an Object per tag or per template (as #123 and #122 do) needs keeping in step with
+every tag added and every =lookup_reset()=, and still can't answer for an arbitrary N.
+
+*Refinement.* 0x55 is a class-level service, so it should always go to the class. 0x4C and 0x03 on
+=@0x6C/n= are instance services, so they should go to the class only when no Object exists at
+that instance; then a tag placed at =@0x6C/n= still reads (finding above).
+
+*The parsing problem underneath.* Every class shares =Object='s one service table
+(device.py:831-836); only =Connection_Manager= has its own (2034-2037), and =Logix= has none. A
+connected request, and each request in a Multiple Service Packet, is parsed by the Message
+Router's parser before it is routed; only the unconnected send parses the service and path, routes,
+then parses the rest with =target.parser= (which is the same shared table). But CIP service codes
+from 0x4B up are class-specific: 0x4C is Read Tag to a Logix tag, but Read Template to 0x6C. Hence
+#126's =decide= in the Read Tag parser (logix.py:579 in the PR), which asks =lookup_class_routed=
+which grammar to use, and #124's swap of HART's 0x4B for Execute PCCC. The principled fix is ours
+to make, separately, after this PR (backlog item "Class-aware service parsing"): parse the service
+and path generically, then choose the data grammar by service and the class of the routed object,
+using =lookup_class_routed=. Then the =decide= and the swap go away.
+
+* Server STRUCT writes on master (verified 2026-12-19)
+Master's =Logix.request= stores a parsed STRUCT write with =attribute[beg:end] = data[context].data=
+(logix.py:455). The parsed data is one =dotdict(input=...)=, so the slice assignment iterates its
+keys and stores the string ='input'= in the element. It replies with status 0, never checks the
+handle or the record size, and later reads of that element fail with 0xFF.
+
+=README-WIP/repro/struct_write_server.py= (in-process, the ExampleSensor UDT from udt_test, 360 x
+600-byte records) writes record 0's bytes into =Sensor[1]= with Write Tag and Write Tag Fragmented,
+via =client.write(..., structure_tag=...)= from #127:
+
+| Server           | Write    | Element 1 afterwards  | Read back               | Wrong handle / short record |
+|------------------+----------+-----------------------+-------------------------+-----------------------------|
+| master b414a50   | status 0 | the string ='input'=  | status 0xFF             | accepted, element corrupted |
+| master + #126    | status 0 | a raw 600-byte record | the written bytes       | rejected, status 0xFF       |
+
+So #126's change at logix.py:406 fixes it (run on the Linux test host, with #126 merged onto
+=b414a50=). Caveats:
+- The stored record holds only =.data.input=, while the other records (from =STRUCT_typed=) also
+  carry decoded members. Reads only use =.data.input=; anything that reads members would see stale
+  or missing values.
+- Status 0xFF with extended status 0x2107 (type mismatch) for a short record; 0x13 (Not enough
+  data) would be more accurate.
+- Add this case as a test (a =STRUCT_typed= UDT write through =client.write=), which
+  is the "UDT write test" finding above.
+
+* Answers to the PR's questions
+1. *STRING vs LOGIX_STRING:* keep =LOGIX_STRING=. README.org:1324 documents =STRING= as the CIP
+   STRING (0x00D0), and changing what it serves would break existing users.
+2. *=class_routed=:* the shape is fine, with the 0x6C narrowing above.
+3. *pylogix tests:* yes. pylogix is in the =logix= extra, which =[all]= installs (all five venvs,
+   including 2.7), so CI runs them. Keep the cpppo-only tests too.
+4. *Wire details taken from pylogix:* accept them as documented. Check against a controller when
+   one is available.
+5. *Client STRUCT write order:* confirmed and fixed separately
+   in #127 ([[file:PR127.org][PR127]]). =client.write(..., structure_tag=0x0FCE)= can now
+   drive #126's STRING write tests through cpppo's own client.
+
+* Interop tests to add (pylogix, pycomm3)
+- pylogix: STRING write to the cpppo server, read back by both pylogix and cpppo's client. The PR
+  has pylogix writes; #127 is merged, so add the cpppo client side.
+- pycomm3: needs #123's Program Name object and Symbol attributes 3/5/6/7/10. Add pycomm3 to the
+  =tests= extra (Python 3) then, and test =LogixDriver.open()=, the tag list, reads and writes.
+
+* pycomm3 readiness (checked 2026-12-19, pycomm3 1.2.16, its final release, 2025-12-22)
+=LogixDriver.open()= (logix_driver.py:164-199) does, against any non-Micro800 controller and even
+with =init_tags=False=:
+1. List Identity, and Get Attributes All on Identity: cpppo answers both. cpppo's default Product
+   Revision 0x0b14 makes =revision_major= 20, so pycomm3 names tags symbolically (instance IDs only
+   from 21) and asks for Symbol attribute 10 (from 18).
+2. =get_plc_name()=: Get Attributes All on the Program Name object (class 0x64, instance 1), a
+   STRING. It raises on failure, so =open()= fails. cpppo has no 0x64 object; #123 adds one.
+3. With =init_tags= (needed: =read= and =write= look each tag up in the uploaded list): Get Instance
+   Attribute List on 0x6B for attributes 1, 2, 3, 5, 6, 8 and 10. #126 answers only 1, 2 and 8, and
+   returns Attribute Not Supported for the whole request otherwise (taglist.py:483). #123 adds 3, 5,
+   6, 7 and 10.
+4. Templates: Get Attribute List 4, 5, 2, 1 and Read Template, which #126 answers.
+So pycomm3's =LogixDriver= needs the Program Name object and Symbol attributes 3, 5, 6 and 10
+first. Its =CIPDriver= (generic messages, Identity) and =SLCDriver= (#124) need neither.
+
+* Decisions (2026-12-19: all three as recommended; line numbers as of =a1487ab=)
+1. *Write Tag Fragmented starting mid-element.* #126 rejects a STRUCT fragment that isn't whole
+   records ("not whole elements", logix.py:412-414), but never checks the fragment's offset:
+   =reply_elements= computes =offremains= (logix.py:226), and the write path ignores it
+   (=attribute[beg:end] = data=, logix.py:468), so a mid-element fragment whose length happens to be whole
+   records is written misaligned, silently. pycomm3 splits a large write into connection-sized
+   chunks at arbitrary byte boundaries (logix_driver.py:1428-1446), so a large STRUCT or STRING
+   array write from pycomm3 would be refused, or misaligned. Reads already serve arbitrary byte
+   offsets for STRUCTs. Recommended: read-modify-write the affected records from the raw bytes,
+   which a STRUCT fragment already is.
+   The same gap exists for atomic arrays on master, and is deeper: a fragment that isn't a whole
+   number of elements can't even be parsed by =typed_data=. Likely, so pycomm3's large atomic
+   array writes probably fail against cpppo (to be tested). Separate item: a backlog entry.
+2. *Decoded members of a written =STRUCT_typed= record.* #126 stores only =.data.input=; the
+   other records also carry members decoded by =udt.STRUCT_typed=. Nothing in cpppo reads the
+   members (reads use =.data.input=, logix.py:436-441). Recommended: decode the written record
+   with the attribute's parser, so the attribute stays self-consistent.
+3. *Inconsistent tag declarations* refuse the whole tag list (0x0C, and a logged error).
+   Recommended: keep; it's a configuration error, better loud than silently partial.
+
+* Tasks
+** DONE Decide: build on Russell's commits ourselves (copyright assigned in #125)
+** DONE Branch =feature-logix-taglist= from =ac4f245= (his commits unchanged); merge master in
+** DONE Post the comment below on #126
+** DONE =make nix-grid= on the branch, before our changes
+** DONE Cache key: =8fb3181= keys the cache on =served_tags()= itself (all =build()= depends on),
+   rather than holding a reference to =device.symbol=, which would still miss a tag replaced in the
+   same dict. =test_tag_list_follows_the_served_tags= fails without it (=['Alpha'] == ['Beta']=).
+** DONE Routing: =46d48d4= adds =Object.class_routed_virtual=; Template's 0x4C/0x03 go to the class
+   only when no Object exists at =@0x6C/n=; Symbol's 0x55 stays =class_routed= (always).
+   =test_tags_placed_in_the_symbol_and_template_classes= fails without it (the Read Tag to
+   =@0x6C/5/1= can't be parsed). Affected suites pass on py313 and py27 (32 tests).
+** TODO STRUCT writes (decisions 1 and 2): =Logix.struct_write_elements= merges a Write Tag
+   [Fragmented]'s raw bytes into the whole elements they cover (read-modify-write), so fragments
+   may begin and end mid-element; =STRUCT.element= and =udt.STRUCT_typed.element= rebuild each
+   record (a =STRUCT_typed= one with its members decoded). A Write Tag's data beyond its elements
+   is ignored, as a controller does: pycomm3 1.2.16 sends its single Write Tag twice in a row
+   (=logix_driver.py:1230-1231= builds the message, resets =_msg_setup=, and sending appends it
+   again: =packets/base.py:134-138=). Statuses: 0x13 not enough data, 0x15 a fragment beyond the
+   elements, 0xFF/0x2107 another handle, 0xFF/0x2105 beyond the tag. Tests:
+   =udt_test.py::test_logix_udt_write= (cpppo's client, ExampleSensor UDT, 250-byte fragments)
+   and =logix_string_test.py::test_logix_string_written_in_fragments=. Atomic arrays: backlog.
+** DONE Inconsistent declarations (decision 3): keep refusing the whole tag list
+** DONE LOGIX_STRING written through cpppo's client (=5387dd2=: the test's =write()= uses =client.write=)
+** DONE Nit: =3395dc4= takes bytes (a Python 2 str) in =LOGIX_STRING.record= as they are
+** DONE =make nix-grid= (above); =make TARGET=py313 nix-test-readme= passes (7 examples)
+** DONE Opened #129 from =feature-logix-taglist= (2026-12-19), not a push to Russell's fork
+   (maintainer edits are allowed, but it's his repository); merging it =--no-ff= puts =ac4f245= on
+   master, so GitHub marks #126 merged. Linked from #126 (issuecomment-7876919342).
+** DONE CI on #129 passed at =6af364b= (all six jobs); merged with =--no-ff= (2026-12-19)
+** DONE Merge (=--no-ff=, through #129); close #125 (by the merge commit)
+** TODO Comment on #43 #44 #88 #103 #104 #115 (what #126 gives each)
+** TODO pycomm3: Program Name object (0x64) and Symbol attributes 3, 5, 6, 10 (from #123, or ours);
+   then pycomm3 (Python 3) in the =tests= extra and =LogixDriver= tests
+** TODO Follow-ups: class-aware service parsing; #123 reworked on taglist; pycomm3 tests
+
+* Comment posted on #126 (2026-12-19)
+#+begin_src markdown
+Thanks again, Russell. Your copyright assignment lets me build on this
+directly, so rather than send you a list of changes, I've started a
+branch (`feature-logix-taglist`) from your three commits, unchanged. I'll
+add my own commits on top and merge it with yours intact, so GitHub will
+show this PR as merged. If you'd rather make any of these changes
+yourself, just say so.
+
+Testing it showed that this PR fixes a bug on master. There, the server
+stores a STRUCT write as the string 'input' (the slice assignment at
+logix.py:455 iterates the parsed dict's keys), replies with status 0,
+and never checks the handle or the size, so later reads of the element
+fail. With your change the record is stored and reads back, and a wrong
+handle or a short record is rejected.
+
+What I'll change:
+
+1. `listing()` caches on `(id(device.symbol), len(device.symbol))`,
+   which can repeat after `lookup_reset()` rebinds `device.symbol`
+   (CPython reuses ids). I'll keep a reference to the dict instead.
+2. Read Template and Get Attribute List on `@0x6C/n` will go to the
+   Template class only when no Object exists at that instance, so a tag
+   placed in class 0x6C still reads. Get Instance Attribute List on
+   0x6B always goes to the class.
+3. STRUCT writes: a test of a `udt.STRUCT_typed` write through
+   `client.write` (now possible; see 5), keeping a written record's
+   decoded members in step with its raw bytes, status 0x13 for a short
+   record, and a note that Write Tag Fragmented must carry whole
+   elements.
+4. Minor: the Python 2 `encode` in `LOGIX_STRING.record`, and a
+   snapshot in `served_tags()`.
+
+Your questions:
+
+1. Keep `LOGIX_STRING`. The README documents `STRING` as the CIP
+   STRING, and existing users depend on it.
+2. `class_routed` is the right idea: the Symbol and Template instances
+   are virtual, computed from the tag table. With the narrowing in 2.
+3. Yes. pylogix is in the `logix` extra, which `[all]` installs, so
+   CI runs those tests.
+4. Agreed; they can be checked against a controller when one is
+   available.
+5. Confirmed, and fixed in #127: the client now sends the handle
+   before the element count, and `client.write()` takes a
+   `structure_tag`. I'll add tests that write a STRING through cpppo's
+   client as well as pylogix.
+
+Separately, later: CIP service codes 0x4B-0x63 are class specific, but
+cpppo parses every request with one shared service table, which is why
+the Read Tag parser here has to recognize Read Template. I plan to have
+the parser choose the data grammar by service and addressed class,
+reusing your `lookup_class_routed`; that will replace the Read Template
+special case.
+#+end_src
