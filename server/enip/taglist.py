@@ -369,20 +369,20 @@ def served_tags():
 
 
 def listing():
-    """The tag list of the Tags served now (a TagListError if inconsistent), built again only when
-    the symbol table changes."""
-    key				= ( id( device.symbol ), len( device.symbol ))
+    """The tag list of the Tags served now (a TagListError if inconsistent), built again only when the
+    served Tags change: their names, types or sizes.  The list depends on nothing else."""
+    tags			= served_tags()
     with listing.lock:
-        if listing.key != key:
+        if listing.tags != tags:
             try:
-                listing.value	= build( served_tags() )
+                listing.value	= build( tags )
             except TagListError as exc:
                 log.error( "No tag list: %s", exc )
                 listing.value	= exc
-            listing.key		= key
+            listing.tags	= tags
         return listing.value
 listing.lock			= threading.Lock()
-listing.key			= None
+listing.tags			= None
 listing.value			= None
 
 

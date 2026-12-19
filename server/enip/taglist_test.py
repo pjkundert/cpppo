@@ -197,6 +197,24 @@ def test_symbol_list_unconnected_and_connected():
     assert missing == []
 
 
+def test_tag_list_follows_the_served_tags():
+    """The tag list is built again whenever the served Tags change, even when the symbol table is the
+    same dict holding as many Tags (one replaced by another)."""
+    device.lookup_reset()
+    try:
+        obj			= logix.Logix( instance_id=1 )
+        for i,( name,typ ) in enumerate( [ ( 'Alpha', parser.INT ), ( 'Beta', parser.DINT ) ] ):
+            obj.attribute[str( i+1 )] = device.Attribute( name, typ, default=0 )
+        address			= {'class': obj.class_id, 'instance': obj.instance_id}
+        device.redirect_tag( 'Alpha', dict( address, attribute=1 ))
+        assert [ m.name for m in taglist.listing().scope() ] == [ "Alpha" ]
+        del device.symbol[device.canonicalize_tag( 'Alpha' )]
+        device.redirect_tag( 'Beta', dict( address, attribute=2 ))
+        assert [ m.name for m in taglist.listing().scope() ] == [ "Beta" ]
+    finally:
+        device.lookup_reset()
+
+
 def parsed( request ):
     """A request parsed as the simulator parses it: by the Logix Message Router's parser."""
     data			= dotdict()
