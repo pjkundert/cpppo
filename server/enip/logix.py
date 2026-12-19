@@ -162,6 +162,50 @@ class Logix( Message_Router ):
     WR_FRG_REQ			= 0x53
     WR_FRG_RPY			= WR_FRG_REQ | 0x80
 
+    def struct_write_elements( self, attribute, data, context ):
+        """Turn a STRUCT Write Tag [Fragmented]'s raw data into the whole elements it covers, as the
+        records data[context].data, beginning at an element (at data[context].offset, if fragmented).
+
+        A STRUCT write carries the structure handle, and one run of raw data.  A Write Tag carries
+        all of its elements; a Write Tag Fragmented carries the bytes at its byte .offset, which may
+        begin and end anywhere within the elements (eg. pycomm3 splits a write at its connection
+        size).  So, merge the data into the elements it covers.  A Write Tag's data beyond its
+        elements is ignored, as a Controller does (pycomm3 sends its single Write Tag twice in a
+        row).  Raise an Exception with .status 0xFF/0x2107 for another structure's handle, 0x13 for
+        too little data, 0x15 for a fragment beyond the elements, or 0xFF/0x2105 for data beyond the
+        end of the Tag.  (Not atomic with respect to another write to the same elements.)
+
+        """
+        assert data[context].get( 'structure_tag' ) == attribute.parser.structure_tag, \
+            "Structure handle %r in request doesn't match Attribute's 0x%04X" % (
+                data[context].get( 'structure_tag' ), attribute.parser.structure_tag )
+        siz			= attribute.parser.struct_calcsize
+        raw			= octets_encode( data[context].data.input )
+        base			= resolve_element( data.path )[0]
+        total			= data[context].get( 'elements', len( attribute ) - base ) * siz
+        fragmented		= data.service == self.WR_FRG_RPY
+        off			= ( data[context].get( 'offset' ) or 0 ) if fragmented else 0
+        if not fragmented:
+            raw			= raw[:total]
+        short			= not raw or ( not fragmented and len( raw ) < total )
+        if short or off + len( raw ) > total:
+            data.status		= 0x13 if short else 0x15 # Not enough, or too much data
+            data.pop( 'status_ext', None )
+            raise AssertionError( "STRUCT data of %d bytes at offset %d doesn't fill %d bytes" % (
+                len( raw ), off, total ))
+        first			= base + off // siz
+        skip			= off % siz
+        count			= ( skip + len( raw ) + siz - 1 ) // siz
+        if first + count > len( attribute ):
+            data.status_ext	= {'size': 1, 'data': [ 0x2105 ]} # Number of elements beyond end of tag
+            raise AssertionError( "STRUCT data beyond the end of %s" % ( attribute, ))
+        old			= b''.join( octets_encode( r.data.input ) for r in attribute[first:first+count] )
+        new			= old[:skip] + raw + old[skip+len( raw ):]
+        data[context].data	= [ attribute.parser.element( new[i:i+siz] )
+                                    for i in range( 0, len( new ), siz ) ]
+        if fragmented:
+            data[context].offset= ( first - base ) * siz # Whole elements, from an element boundary
+
     def reply_elements( self, attribute, data, context ):
         """Given an attribute, a data.service specifying a Read/Write Tag [Fragmented] reply, a
         data.path (perhaps containing an element offset) and a data.<context>.elements (optional)
@@ -403,17 +447,7 @@ class Logix( Message_Router ):
                     "Tag type %d in request doesn't fit within Attribute type %d" % (
                         data[context].type, attribute.parser.tag_type )
                 if attribute.parser.tag_type == STRUCT.tag_type:
-                    # A STRUCT write carries the structure handle, and one run of raw data for all
-                    # the elements written.  Split it into the record each element is held as.
-                    assert data[context].get( 'structure_tag' ) == attribute.parser.structure_tag, \
-                        "Structure handle %r in request doesn't match Attribute's 0x%04X" % (
-                            data[context].get( 'structure_tag' ), attribute.parser.structure_tag )
-                    raw		= octets_encode( data[context].data.input )
-                    siz		= attribute.parser.struct_calcsize
-                    assert raw and len( raw ) % siz == 0, \
-                        "STRUCT data of %d bytes is not whole %d-byte elements" % ( len( raw ), siz )
-                    data[context].data = [ dotdict( data=dotdict( input=raw[i:i+siz] ))
-                                           for i in range( 0, len( raw ), siz ) ]
+                    self.struct_write_elements( attribute, data, context )
             else:
                 raise AssertionError( "Unhandled Service Reply" )
 

@@ -12,12 +12,12 @@ import sys
 import threading
 import time
 
-from ...automata import peekable
+from ...automata import peekable, rememberable
 from ...dotdict import dotdict, apidict
 from ... import misc
 from ...tools.waits import waitfor
 from .main import main as enip_main
-from . import defaults, udt, parser, device, logix, ucmm
+from . import client, defaults, udt, parser, device, logix, ucmm
 
 try:
     import reprlib
@@ -125,6 +125,80 @@ def parse_check_tag_records( tagdata, tagname, tagtype ):
 
 
 @pytest.mark.skipif( not has_pylogix, reason="Needs pylogix" )
+def struct_write( obj, request ):
+    """Apply a Write Tag [Fragmented] request (as cpppo's client makes it) to the Logix Object obj, as
+    the simulator does: produce it, parse it, and process it.  Returns the reply's status and its
+    extended status (or None)."""
+    raw				= logix.Logix.produce( request )
+    data			= dotdict()
+    with logix.Logix.parser as machine:
+        with contextlib.closing( machine.run( source=rememberable( raw ), data=data )) as engine:
+            for m,s in engine:
+                pass
+    obj.request( data )
+    return data.status, ( data.get( 'status_ext' ) or {} ).get( 'data' )
+
+
+def members( record ):
+    """A UDT record's decoded members, without its raw .data (a dotdict's items are flattened, eg.
+    'data.input')."""
+    return dict( ( k, v ) for k,v in record.items() if k.split( '.' )[0] != 'data' )
+
+
+def test_logix_udt_write():
+    """STRUCT writes from cpppo's client to a UDT Tag (the ExampleSensor array): whole elements, and
+    fragments beginning and ending anywhere within them (as pycomm3 splits a large write), each
+    leaving an element's decoded members in step with its bytes.  A Write Tag's data beyond its
+    elements is ignored.  Another structure's handle, too little data, a fragment beyond the
+    elements, or data beyond the Tag, fail and change nothing."""
+    device.lookup_reset()
+    try:
+        tagtype			= tagtype_from_tags_json( example_tagname )
+        tagdata			= load_data_from_pcap()
+        records,_		= parse_check_tag_records( tagdata, example_tagname, tagtype )
+        siz			= tagtype["data_type"]["template"]["structure_size"]
+        obj			= logix.Logix( instance_id=1 )
+        att = obj.attribute['1']= device.Attribute( 'Sensor', lambda: udt.STRUCT_typed( data_type=tagtype ),
+                                                    default=records )
+        device.redirect_tag( 'Sensor', {'class': obj.class_id, 'instance': obj.instance_id, 'attribute': 1} )
+        cli			= client.client.__new__( client.client ) # Unconnected; only produces requests
+
+        def write( path, raw, elements=1, offset=None, structure_tag=att.parser.structure_tag ):
+            return struct_write( obj, cli.write( path, data=raw, elements=elements, offset=offset,
+                                                 tag_type=parser.STRUCT.tag_type,
+                                                 structure_tag=structure_tag, send=False ))
+
+        def element( i ):
+            return parser.octets_encode( att[i].data.input )
+
+        # A whole element, by Write Tag; data after it (eg. pycomm3's Write Tag, sent twice) is ignored
+        assert write( 'Sensor[1]', tagdata[:siz] + b'\xFF' * 7 ) == ( 0x00, None )
+        assert element( 1 ) == tagdata[:siz] and members( att[1] ) == members( records[0] )
+
+        # Elements 2 and 3, in 250-byte fragments, as pycomm3 sends them
+        new			= tagdata[5*siz:7*siz]
+        for off in range( 0, len( new ), 250 ):
+            assert write( 'Sensor[2]', new[off:off+250], elements=2, offset=off ) == ( 0x00, None )
+        assert element( 2 ) + element( 3 ) == new
+        assert members( att[2] ) == members( records[5] ) and members( att[3] ) == members( records[6] )
+
+        # A fragment within one element changes only its bytes.  (The elements not yet written hold
+        # their records' bytes as encoded again, not the raw capture.)
+        before			= [ element( i ) for i in range( len( att )) ]
+        assert write( 'Sensor[4]', b'\xA5' * 100, offset=150 ) == ( 0x00, None )
+        assert element( 4 ) == before[4][:150] + b'\xA5' * 100 + before[4][250:]
+        assert all( element( i ) == before[i] for i in range( len( att )) if i != 4 )
+
+        before			= [ element( i ) for i in range( len( att )) ]
+        assert write( 'Sensor[1]', tagdata[:siz], structure_tag=0x0FCE ) == ( 0xFF, [ 0x2107 ] )
+        assert write( 'Sensor[1]', tagdata[:siz-1] ) == ( 0x13, None )
+        assert write( 'Sensor[1]', tagdata[:100], offset=siz-50 ) == ( 0x15, None )
+        assert write( 'Sensor[359]', tagdata[:2*siz], elements=2 ) == ( 0xFF, [ 0x2105 ] )
+        assert [ element( i ) for i in range( len( att )) ] == before
+    finally:
+        device.lookup_reset()
+
+
 def test_logix_remote_udt( count=1 ):
     """Performance of a client executing an operations on a CIP UDT.
 

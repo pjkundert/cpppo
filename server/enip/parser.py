@@ -345,6 +345,11 @@ class STRUCT( dfa, state ):
         result		       += encoded
         return result
 
+    def element( self, raw ):
+        """The record holding one element's raw encoding, as a STRUCT Attribute keeps each element: in
+        .data.input.  A derived class may decode more from it (eg. a udt.STRUCT_typed's members)."""
+        return dotdict( data=dotdict( input=raw ))
+
 
 class SSTRING( STRUCT ):
     """Parses/produces a EtherNet/IP Short String:
