@@ -1,0 +1,44 @@
+#+TITLE: Cpppo: work in progress
+#+STARTUP: content
+#+TODO: TODO NEXT WAIT | DONE DROP
+
+The pull requests, issues and repository work in progress, and how each is worked. Each item
+links to a detail file under [[file:README-WIP/][README-WIP/]], holding verified findings (with
+=file:line=), decisions, a task list, and draft GitHub comments. Drafts are posted to GitHub only
+once they have been reviewed. Items not yet started are triaged in a local backlog
+(=README-WIP/BACKLOG.org=), which is not committed.
+
+* Process
+For each item:
+1. *Start.* On the item's branch, move its entry from the backlog to Active below, and commit its
+   detail file. Keep both up to date on the branch as the work proceeds.
+2. *Work.* Use a branch, or a worktree for a contributor's PR. Tests go in the same change.
+3. *Test.* Run =make nix-grid= (CPython 2.7 and 3.11-3.14) on the merged result. On Linux the runs
+   go in parallel, each in its own network namespace; on macOS they run serially.
+4. *Publish.* Open our PR, or post the review comment on a contributor's. Then update the detail
+   file.
+5. *Close.* Merge to master with =--no-ff= (never fast-forward), close the linked issues, and move
+   the item to Done. Its detail file and entry here merge with the branch.
+
+Contributor PRs need a copyright assignment in each commit message (Dominion Research &
+Development Corp. or Hard Consulting Corporation). A contributor's PR is merged through our own
+branch, which carries their commits.
+
+Keeping this file mergeable: git merges two branches' changes cleanly when at least one unchanged
+line separates them, but adjacent lines, or insertions at the same point, conflict. So a branch
+edits only its own item, items stay separated by a blank line, and there are no tables or shared
+summary lines here. Two branches that each add an item at the same place will conflict; keep both.
+
+* Active
+None.
+
+* Done
+** DONE PR #128: local test grid; GitHub CI only on pull requests and master
+[[file:README-WIP/PR128.org][Detail]]. =make nix-grid= runs the suite on every interpreter, in
+parallel where each run can have a private network namespace. GitHub CI no longer runs on pushes
+to fix and feature branches, so a branch plus its PR runs once. Merged as =d16fb06=.
+
+** DONE PR #127: client STRUCT Write Tag put the structure handle after the element count
+[[file:README-WIP/PR127.org][Detail]]. Found while reviewing #126. =Logix.produce= now emits the
+handle right after the type, and =client.write()= takes a =structure_tag=, with byte-exact,
+parse-back and pylogix comparison tests. Merged as =b414a50=.

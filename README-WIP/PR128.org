@@ -1,0 +1,51 @@
+#+TITLE: PR #128: Local test grid; GitHub CI only on pull requests and master
+#+STARTUP: content
+#+TODO: TODO NEXT WAIT | DONE DROP
+
+[[file:../README-WIP.org][WIP index]]. https://github.com/pjkundert/cpppo/pull/128 (branch =feature-ci-grid=),
+merged (=--no-ff=) as =d16fb06= on 2026-12-19.
+
+* Test grid: =make nix-grid= (commit =d502268=)
+Runs the suite on py27 and py311-py314, writing =.grid/<target>.log= and =.result=. On Linux each
+run gets a private network namespace, because the tests bind fixed ports (44818, 44819, 1502, 2222,
+12345), so the runs proceed in parallel. Elsewhere they run serially. Merged with the CI
+change below in #128 (=d16fb06=).
+
+Master baseline on a 16-core Linux host (=bce7a50=, 5 runs in parallel, 9m35s wall):
+| Target | Result                       | Failures                                                    |
+|--------+------------------------------+-------------------------------------------------------------|
+| py27   | 1 failed, 108 passed, 10 skipped | waits_test::test_waits_presence                         |
+| py311  | 1 failed, 114 passed, 11 skipped | waits_test::test_waits_presence                         |
+| py312  | 2 failed, 113 passed, 11 skipped | waits_test::test_waits_presence, remote_test::test_plc_modbus_polls |
+| py313  | 1 failed, 114 passed, 11 skipped | waits_test::test_waits_presence                         |
+| py314  | 2 failed, 113 passed, 11 skipped | waits_test::test_waits_presence, remote_test::test_plc_modbus_polls |
+
+- =test_waits_presence= failed because of the grid. =unshare --map-root-user= ran the tests as uid
+  0, so the test expected =/etc/shadow= to be readable. Fixed: =GRID_NETNS= brings loopback up as
+  the mapped root, then runs the tests in a nested user namespace as the real uid (verified: the
+  tests see the invoking uid, loopback is up, and port 44818 binds).
+- =test_plc_modbus_polls= is timing-based: it deliberately overloads the poller, then waits a
+  bounded time for each written value to be polled back. It failed on py312 (=assert success=,
+  modbus_test.py:316) and py314 (pymodbus "No response received after 3 retries"). It's probably
+  flaky under load. Check it across more runs; if it fails again, run that test serially, or
+  give it more time.
+- py27's result line said "no pytest summary", because pytest 4.6 prints "in N seconds". The
+  summary regex now accepts that.
+- After a Makefile change marked every venv stale, five parallel =nix-venv-setup= steps raced in
+  pip's shared in-tree =build/= directory ("File exists: build/bdist..."). Provisioning now runs
+  one target at a time (outside the namespace, since it needs the network), then the tests run in
+  parallel. With all three fixes, the #127 grid passed cleanly on every target.
+
+* CI only on pull requests, master and manual runs (commit =a06b815=)
+Decided 2026-12-19: drop the =fix-*= / =feature-*= push triggers and test branches with
+=make nix-grid=; keep master pushes (direct release merges) and =workflow_dispatch=; cancel a PR's
+superseded runs. Verified: pushing =feature-ci-grid= started no run, and opening #128 started one,
+which passed (6 jobs: py27, py311-py314, artifacts/verify).
+Earlier notes:
+The repo is public, so GitHub-hosted =ubuntu-latest= runs don't consume Actions minutes or
+credits. Restricting the triggers would only cut noise and queue time. If wanted, drop the =push:=
+branches except =master=, and keep =pull_request= and =workflow_dispatch=. Releases are unaffected,
+because =release.yml= triggers on tags.
+
+Example: pushing =fix-struct-write= and opening #127 started two identical runs (the =push= and
+the =pull_request= events), 12 jobs for one commit.
