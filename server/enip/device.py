@@ -31,7 +31,7 @@ enip.device	-- support for implementing an EtherNet/IP device Objects and Attrib
 
 """
 __all__				= ['dialect', 'lookup_reset', 'lookup', 'resolve', 'resolve_element',
-                                   'redirect_tag', 'resolve_tag', 'subscript_tag',
+                                   'redirect_tag', 'resolve_tag', 'subscript_tag', 'lookup_class_routed',
                                    'parse_int', 'parse_path', 'parse_path_elements', 'parse_path_component',
                                    'port_link', 'parse_route_path', 'parse_connection_path',
                                    'RequestUnrecognized', 'Object', 'Attribute',
@@ -327,6 +327,23 @@ def subscript_tag( tag, element ):
     if tag.endswith( u']' ):
         return u"%s,%d]" % ( tag[:-1], element )
     return u"%s[%d]" % ( tag, element )
+
+
+def lookup_class_routed( path, service ):
+    """If the path addresses an Object class whose class instance answers this service for all of its
+    instances (Object.class_routed), return that class instance; otherwise None.  The class segment
+    may follow one symbolic scope segment, eg. [{'symbolic': 'Program:Main'}, {'class': 0x6B}, ...].
+
+    """
+    segments			= path.get( 'segment' ) if path else None
+    if not segments or service is None:
+        return None
+    lead			= 1 if 'symbolic' in segments[0] and len( segments ) > 1 else 0
+    if 'class' not in segments[lead]:
+        return None
+    target			= lookup( segments[lead]['class'], 0 )
+    return target if service in getattr( target, 'class_routed', () ) else None
+
 
 def parse_int( x, base=10 ):
     """Try parsing in the target base, but then also try deducing the base (eg. if we are provided with
@@ -851,6 +868,12 @@ class Object( object ):
 
     """
     max_instance		= 0
+
+    # The service codes the class instance (0) answers for all of the class' instances, which need not
+    # exist as Objects, beneath an optional leading symbolic scope (eg. a Logix "Program:<name>").  Eg.
+    # the Logix Symbol Object's Get_Instance_Attribute_List, whose instances are the Tags.  See
+    # lookup_class_routed.  Any other service is routed to the addressed instance, as usual.
+    class_routed		= ()
 
     # A derived class may specify its own parser and lock (and service, transit, used for logging)
     # This would be necessary if the same service numbers are used for different services.
@@ -1647,6 +1670,9 @@ class Message_Router( Object ):
         target			= None
         if 'path' not in data:
             return target
+        target			= lookup_class_routed( data.path, data.get( 'service' ))
+        if target is not None:
+            return target
         try:
             path,ids		= None,None
             path		= data.path
@@ -2310,8 +2336,9 @@ class Connection_Manager( Object ):
             if log.isEnabledFor( logging.DETAIL ):
                 log.detail( "%s Routing request to target Object at address %s", self, enip_format( targetpath ))
             # We have the service and path. Find the target Object (see state_multiple_service.closure)
-            ids			= resolve( targetpath.path )
-            target		= lookup( *ids )
+            target		= lookup_class_routed( targetpath.path, targetpath.get( 'service' ))
+            ids			= ( target.class_id, 0, None ) if target is not None else resolve( targetpath.path )
+            target		= target or lookup( *ids )
             if log.isEnabledFor( logging.DETAIL ):
                 log.detail( u"{} Found target object for address {} resolves to {}: {!r}".format(
                     self,

@@ -200,6 +200,12 @@
     STRING structure a Logix Controller serves (a DINT LEN and 82 characters),
     which clients such as pylogix read as text.
 
+    The simulator also answers a Logix tag list request (eg. pylogix's
+    =GetTagList=), from the Tags it serves: each Tag, program and structure
+    its name implies, eg. =Program:Cell_1.Shift.Total=DINT= lists the program
+    =Program:Cell_1=, holding a structure =Shift= with a DINT member =Total=.
+    See =cpppo/server/enip/taglist.py=.
+
 *** EtherNet/IP Controller Object Configuration
 
     To replace the default values contained by default in the standard CIP

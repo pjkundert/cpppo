@@ -43,8 +43,9 @@ from ...automata import ( decide, rememberable )
 from ... import misc
 from .device import ( Object, Attribute,
                       Message_Router, Connection_Manager, Identity, TCPIP, Logical_Segments,
-                      resolve_element, resolve_tag, resolve, redirect_tag, lookup )
-from . import ucmm
+                      resolve_element, resolve_tag, resolve, redirect_tag, lookup,
+                      lookup_class_routed )
+from . import ucmm, taglist
 from .parser import ( BOOL, ULINT, LINT, UDINT, DINT, UINT, INT, USINT, SINT, STRUCT, STRING,
                       LREAL, REAL, EPATH, typed_data, octets_encode,
                       move_if, octets_drop, octets_noop, enip_format, status )
@@ -567,10 +568,17 @@ class Logix( Message_Router ):
 
 
 def __read_tag():
-    """Read Tag Service"""
+    """Read Tag Service.  The same service code addressed to the Template Object is Read Template:
+    a UDINT byte offset and UINT byte count, into .read_template."""
     srvc			= USINT(	 	  	context='service' )
     srvc[True]		= path	= EPATH(			context='path' )
-    path[True]			= UINT(		'elements', 	context='read_tag',   extension='.elements',
+    tmpl			= UDINT(	'offset',	context=taglist.Template.RD_TPL_CTX, extension='.offset' )
+    tmpl[True]			= UINT(		'count',	context=taglist.Template.RD_TPL_CTX, extension='.count',
+                                        terminal=True )
+    path[None]			= decide(	'template',	state=tmpl,
+        predicate=lambda path=None, data=None, **kwds: isinstance( lookup_class_routed(
+            data[path+'.path' if path else 'path'], Logix.RD_TAG_REQ ), taglist.Template ))
+    path[None]			= UINT(		'elements', 	context='read_tag',   extension='.elements',
                                         terminal=True )
     return srvc
 Logix.register_service_parser( number=Logix.RD_TAG_REQ, name=Logix.RD_TAG_NAM,
@@ -734,10 +742,11 @@ def setup_tag( key, val ):
         if instance is None:
             # Instance doesn't exist; we'll need to instantiate the right Object Class.
             class_meta		= lookup( cls )
-            if class_meta:
+            if class_meta and not getattr( class_meta, 'class_routed', () ):
                 class_type 	= class_meta.__class__
             else:
-                # Nope, no Class "meta" object.  Create class Object on-the-fly, derived
+                # Nope, no Class "meta" object (or it answers only its own services for all its
+                # instances, eg. the Logix Symbol Object).  Create class Object on-the-fly, derived
                 # from our Message Router CIP Object's class.  Thus, these dynamically
                 # created Objects will understand all of the esoteric *Logix (or whatever
                 # Message Router's) services (eg. Read Tag [Fragmented]).
@@ -848,6 +857,16 @@ def setup( **kwds ):
             logsegs		= kwds.get( 'logical_segments',		Logical_Segments )
             if logsegs:
                 logsegs( instance_id=1 )	# Class 0xAC, Instance 1 -- Logical Segments
+
+        # The tag list; these class Objects answer for all their instances (see enip.taglist)
+        if not lookup( 0x6B, 0 ):
+            symbols		= kwds.get( 'symbol_class',		taglist.Symbol )
+            if symbols:
+                symbols( instance_id=0 )	# Class 0x6B, Instance 0 -- Symbol (the Tags)
+        if not lookup( 0x6C, 0 ):
+            templates		= kwds.get( 'template_class',		taglist.Template )
+            if templates:
+                templates( instance_id=0 )	# Class 0x6C, Instance 0 -- Template (their structures)
 
         if not setup.ucmm:
             setup.ucmm		= kwds.get( 'UCMM_class', 		ucmm.UCMM )()
