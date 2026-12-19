@@ -2221,9 +2221,11 @@ class typed_data( dfa ):
         super( typed_data, self ).__init__( name=name, initial=slct, **kwds )
 
     @classmethod
-    def produce( cls, data, tag_type=None ):
+    def produce( cls, data, tag_type=None, structure_tag=True ):
         """Expects to find .type or .tag_type (if tag_type is None) and .data list, and produces the data
-        encoded to bytes."""
+        encoded to bytes.  A STRUCT's data is prefixed by its .structure_tag (as in a Read Tag
+        reply), unless structure_tag is False (eg. a Write Tag request, which carries the
+        .structure_tag after the type, before the element count)."""
         if tag_type is None:
             tag_type		= data.get( 'type' ) or data.get( 'tag_type' )
         assert tag_type in cls.TYPES_SUPPORTED, \
@@ -2233,7 +2235,7 @@ class typed_data( dfa ):
         if tag_type == STRUCT.tag_type:
             # Raw .input data payload representing the UDT is expected to have been formed.  A UDT
             # is a monolithic data type that is opaque to us; raw data.data.input is expected.
-            result	       += producer( data, structure_tag=True )
+            result	       += producer( data, structure_tag=structure_tag )
         else:
             # Other basic CIP data types; some type of data.data sequence expected
             payload		= data.get( 'data' )

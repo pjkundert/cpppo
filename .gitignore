@@ -36,3 +36,6 @@ dist/
 
 # Local Python environments
 /.venv/
+
+# Test grid logs (make nix-grid)
+.grid/

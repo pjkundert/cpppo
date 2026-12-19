@@ -1,0 +1,169 @@
+#+TITLE: PR #127: Fix the STRUCT handle position in Write Tag requests
+#+STARTUP: content
+#+TODO: TODO NEXT WAIT | DONE DROP
+
+[[file:../README-WIP.org][WIP index]]. https://github.com/pjkundert/cpppo/pull/127 (branch
+=fix-struct-write=, commit =59be7dd=). Found while reviewing PR #126 (its question 5).
+Related: #104 (write to a structure field) and #126 (server-side STRUCT writes).
+
+* Problem
+For a structure, a Logix Write Tag (0x4D) or Write Tag Fragmented (0x53) request carries the
+structure handle right after the type, ahead of the element count:
+
+| service | path | UINT type 0x02A0 | UINT handle | UINT elements | (UDINT offset) | data |
+
+cpppo's own server parses it this way (=logix.py:628-646= and =668-689=), as do the captured
+requests in =enip_test.py:662-677=:
+=a0 02= (type), =99 88= (handle 0x8899), =01 00= (one element), then the data.
+
+=Logix.produce= (=logix.py:511-531=) writes the type and the element count (and the offset), and
+then calls =typed_data.produce=. For a STRUCT, that prefixes the handle to the data
+(=parser.py:2199-2202=). So cpppo's client sends:
+
+| service | path | 0x02A0 | elements | (offset) | handle | data |
+
+A Controller (or cpppo's server) reads the element count as the handle and the handle as the count.
+
+* History
+Posted as a comment on #127 (2026-12-19).
+
+STRUCT write support arrived in f93a587 (2020-10-30). That commit
+taught the Write Tag [Fragmented] request parsers to read the structure
+handle after the type and before the element count, matching the
+captured requests now in enip_test.py (=wtg_002_request=,
+=wfg_003_request=). The producer kept the earlier assumption that the
+handle leads the typed data: =Logix.produce= wrote the element count
+(and offset), then =typed_data.produce=, which prefixes a STRUCT's
+handle as a Read Tag reply needs. So cpppo has parsed STRUCT writes
+correctly since then, but never produced one correctly. Writes of
+atomic types were never affected.
+
+No test caught it. =test_enip_CIP= checks the parsed fields of the two
+captured requests, which are right, then re-produces them, but accepts
+any output from the original length down to 4 bytes shorter, to allow
+for more compact EPATH encodings. Swapping two UINT fields doesn't
+change the length.
+
+Nobody could hit it through the API: =client.write()= had no way to
+pass a structure handle, and the client reads STRUCTs back as raw USINT
+data (client.py:950-956). Only a hand-built request, as in that test,
+produced one. pylogix and pycomm3 encode the order correctly, and
+cpppo's server parses theirs correctly.
+
+The server side isn't complete either. After parsing a STRUCT write,
+=Logix.request= assigns the parsed data to the element range as is,
+rather than splitting it into records (logix.py:455), and no test
+applies a STRUCT write to a tag. #126 addresses that.
+
+* Why the tests missed it
+=test_enip_CIP= parses those captured requests and re-produces them, but it accepts any result of
+the same length (=enip_test.py:3536-3538=). That tolerance is there for EPATH re-encoding, so a
+reordering of the same bytes passes.
+
+* Related gaps
+- =client.write()= has no =structure_tag= parameter, so no caller can request a STRUCT write
+  without building the request by hand. PR #126's tests send raw bytes for this reason.
+- Read Tag replies are unaffected. Their layout is type, handle, data (with no element count), and
+  =typed_data.produce= is right for them.
+- On master, the server stores a STRUCT write's raw data object in place of its records (fixed by
+  PR #126, =logix.py:406=). So an end-to-end write and read-back test belongs after #126 merges.
+
+* Plan
+1. Give =typed_data.produce= a =structure_tag= argument, defaulting to True (today's behaviour, for
+   reads). Write requests pass False.
+2. In =Logix.produce= for Write Tag and Write Tag Fragmented, emit the handle after a STRUCT type
+   and before the element count.
+3. Give =client.write()= a =structure_tag= keyword. For a STRUCT, it takes the raw record bytes as
+   =data=.
+4. Test: produce both requests byte for byte, matching the captured Logix layout, through
+   =client.write()= and through =Logix.produce=. Then parse them back with =Logix.parser= and check
+   the handle, element count and offset.
+
+* Interop testing
+Neither pylogix nor pycomm3 is a server, so cpppo's client can't be checked against them over the
+network. The cheapest check compares bytes: pylogix's request builders (=_build_ioi=,
+=_add_write_service=, =_add_frag_write_service= in pylogix 1.1.7) need no connection, so the test
+has pylogix and cpppo's client both encode the same Logix STRING write (handle 0x0FCE, an 88-byte
+record) and compares them byte for byte. pylogix is in the =logix= extra, installed in every venv
+(including 2.7), so this adds no dependency. Like =test_logix_remote_pylogix=, the test skips
+(visibly) without pylogix.
+
+pylogix's encoders confirm the layout independently: =pack('<BBHH', 0xa0, 0x02, StringID, count)=
+(=eip.py:1327-1329=; Write Tag Fragmented at =1385-1390=).
+
+Deferred to #126 (it needs the server-side STRUCT write handling and =LOGIX_STRING=):
+- pylogix =Write('Text', 'Hello')= to the cpppo server, then read back by pylogix and by cpppo's
+  client. #126 already tests pylogix STRING writes.
+- cpppo's client writing a STRING to the cpppo server, end to end, now possible with
+  =client.write(..., structure_tag=0x0FCE)=.
+
+pycomm3 isn't installed or in any requirements file, and it writes a structure only after
+uploading the tag list (Symbol and Template objects). Add it to the =tests= extra (Python 3 only)
+once #126 and #123 make =LogixDriver.open()= work against the simulator.
+
+* Tasks
+** DONE Detail file and plan
+** DONE Branch =fix-struct-write= from master; fix and test
+Commit =59be7dd=: =client.py=, =logix.py=, =parser.py=, =server/logix_test.py=
+(=test_logix_write_struct=, =test_logix_write_struct_pylogix=).
+** DONE Local (Mac): both new tests pass on py313 and py27, and fail with the encoder fix reverted
+** DONE =make nix-grid= on the branch (py27, py311-py314)
+On a 16-core Linux host, 2026-12-19, 4m52s wall:
+| Target | Branch                       | Master baseline (bce7a50)                    |
+|--------+------------------------------+----------------------------------------------|
+| py27   | PASS 111 passed, 10 skipped  | 108 passed + 1 grid-induced failure          |
+| py311  | PASS 117 passed, 11 skipped  | 114 passed + 1 grid-induced failure          |
+| py312  | PASS 117 passed, 11 skipped  | 113 passed + grid failure + modbus flake     |
+| py313  | PASS 117 passed, 11 skipped  | 114 passed + 1 grid-induced failure          |
+| py314  | PASS 117 passed, 11 skipped  | 113 passed + grid failure + modbus flake     |
+The two new tests run (not skipped) everywhere. The "grid-induced failure" is
+=test_waits_presence= running as uid 0 under the first version of the namespace wrapper; fixed.
+** DONE Commit (Linux style, ASCII, no attribution); push; open the PR
+Opened #127 on 2026-12-19. GitHub CI runs on the push and the PR.
+** DONE Rename this file to =PR127.org=; update the index
+** DONE Watch GitHub CI on #127
+All 12 jobs pass (two runs: =push= and =pull_request=): py27, py311-py314 and artifacts/verify.
+** DONE Merge onto master with =--no-ff= (never fast-forward)
+Merge commit =b414a50=, pushed 2026-12-19; GitHub marked #127 merged. The history comment was
+posted first.
+** TODO Tell #126 that question 5 is fixed and its tests can use =client.write= (in the #126 review)
+** TODO Comment on #104 (write to a structure field) once #126 and #127 are both in
+
+* Draft PR description
+Title: Fix the STRUCT handle position in Write Tag requests
+
+#+begin_src markdown
+A Logix Write Tag (0x4D) or Write Tag Fragmented (0x53) request for a
+structure carries the UINT structure handle right after the 0x02A0
+type, before the element count:
+
+    4D <path> A0 02 <handle> <elements> <data>
+    53 <path> A0 02 <handle> <elements> <offset> <data>
+
+cpppo's server parses it that way, and pylogix encodes it that way.
+`Logix.produce` wrote the element count (and offset) first and let
+`typed_data.produce` prefix the handle to the data, so cpppo's client
+sent the handle after the count.
+
+- `Logix.produce` emits the handle after a STRUCT type, and produces
+  the data without it.
+- `typed_data.produce` gains a `structure_tag` argument; the default
+  keeps the handle prefix that Read Tag replies need.
+- `client.write()` accepts a `structure_tag`, with the raw record
+  bytes as data, so a client can write a STRUCT (eg. a Logix STRING,
+  0x0FCE).
+
+The round trip in `test_enip_CIP` accepts any encoding of the same
+length, which hid the reordering. New tests in server/logix_test.py:
+
+- `test_logix_write_struct`: the client's requests match the captured
+  Logix layout (`wtg_002_request`, `wfg_003_request`) byte for byte,
+  and parse back to the same type, handle, count, offset and data.
+- `test_logix_write_struct_pylogix`: a STRING write encodes the same
+  as pylogix's (`_add_write_service`, `_add_frag_write_service`),
+  without connecting. It skips if pylogix isn't installed.
+
+Both fail with the old encoder. Tested on CPython 2.7 and 3.11-3.14.
+
+Found while reviewing #126 (its question 5).
+#+end_src

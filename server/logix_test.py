@@ -6,6 +6,7 @@ import errno
 import logging
 import os
 import pytest
+import struct
 import sys
 import threading
 import time
@@ -34,7 +35,7 @@ if __name__ == "__main__":
 
 import cpppo
 from   cpppo.server import enip
-from   cpppo.server.enip import logix, client
+from   cpppo.server.enip import logix, client, parser
 from   cpppo.server.enip.main import main as enip_main
 
 log				= logging.getLogger( "enip.lgx" )
@@ -658,6 +659,63 @@ def logix_performance( repeat=1000 ):
     assert len( rpy_data.read_frag.data ) == 200
     assert rpy_data.read_frag.data[ 0] == 1
     assert rpy_data.read_frag.data[-1] == 200
+
+
+def test_logix_write_struct():
+    """A STRUCT Write Tag [Fragmented] request carries its structure handle right after its type,
+    before the element count, as a Logix Controller (and our parser) expects.  Check our client's
+    requests against those captured in enip_test.py (wtg_002_request, wfg_003_request), and that
+    they parse back.
+
+    """
+    cli				= client.client.__new__( client.client ) # Unconnected; only produces requests
+    path			= bytes(bytearray([ 0x05, 0x91, 0x07 ])) + b'STESTOP\x00'
+    for offset,expect in (
+            ( None,	bytes(bytearray([ 0x4D ])) + path + bytes(bytearray([
+                0xA0, 0x02, 0x99, 0x88, 0x01, 0x00,                         0xFF ]))),
+            ( 2,	bytes(bytearray([ 0x53 ])) + path + bytes(bytearray([
+                0xA0, 0x02, 0x99, 0x88, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0xFF ]))),
+    ):
+        req			= cli.write( 'STESTOP', data=b'\xFF', offset=offset,
+                                     tag_type=parser.STRUCT.tag_type, structure_tag=0x8899, send=False )
+        request			= logix.Logix.produce( req )
+        assert request == expect, \
+            "STRUCT write produced:\n%r\nexpected:\n%r" % ( request, expect )
+
+        data			= cpppo.dotdict()
+        with logix.Logix.parser as machine:
+            for m,s in machine.run( source=cpppo.rememberable( request ), data=data ):
+                pass
+        write			= data.write_tag if offset is None else data.write_frag
+        assert write.type == parser.STRUCT.tag_type
+        assert write.structure_tag == 0x8899
+        assert write.elements == 1
+        assert bytes( bytearray( write.data.input )) == b'\xFF'
+        if offset is not None:
+            assert write.offset == offset
+
+
+@pytest.mark.skipif( not has_pylogix, reason="Needs pylogix" )
+def test_logix_write_struct_pylogix():
+    """Our client's Write Tag [Fragmented] requests of a Logix STRING (a STRUCT, handle 0x0FCE) match
+    pylogix's, byte for byte.  Nothing is sent; pylogix connects only to send a request.
+
+    """
+    cli				= client.client.__new__( client.client ) # Unconnected; only produces requests
+    text			= 'Hello'
+    record			= struct.pack( '<i', len( text )) + text.encode( 'ascii' ) \
+                                  + b'\x00' * ( 88 - 4 - len( text ))	# .LEN, .DATA[82], pad
+    with pylogix.PLC() as plc:
+        ioi			= plc._build_ioi( 'Text', 0xA0 )
+        theirs			= ( plc._add_write_service( ioi, [ text ], 0xA0 ),
+                                    plc._add_frag_write_service( 1, ioi, [ text ], 0xA0 ))
+        ours			= tuple(
+            logix.Logix.produce( cli.write( 'Text', data=record, offset=offset,
+                                            tag_type=parser.STRUCT.tag_type, structure_tag=plc.StringID,
+                                            send=False ))
+            for offset in ( None, 0 ))
+    assert ours == theirs, \
+        "STRUCT writes produced:\n%r\npylogix:\n%r" % ( ours, theirs )
 
 
 # This number of repetitions is the point where the performance of pypy 2.1

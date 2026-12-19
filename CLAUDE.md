@@ -29,6 +29,10 @@ The first Nix command that needs Python dependencies provisions `.venv/<interpre
 - `make nix-install` reinstalls the current checkout with its optional dependencies. `make nix-install-dev` and `make nix-install-tests` install the corresponding requirements files.
 - `make nix-analyze` and `make nix-pylint` run the linters in the selected environment. `make clean` removes build artifacts and Python caches and preserves the virtualenvs.
 
+### Test grid
+
+`make nix-grid` runs the full suite on every interpreter in `GRID_TARGETS` (default `py27 py311 py312 py313 py314`). It first provisions the virtualenvs one at a time, since pip builds in the shared `build/` directory. Each run writes `.grid/<target>.log` and a one-line `.grid/<target>.result`, and the target fails if any run fails. `TEST_ARGS` and `PYTESTOPTS` pass through, so `make nix-grid TEST_ARGS=server/enip/logix_test.py` runs one file everywhere. The tests bind fixed loopback ports (44818, 44819, 1502, 2222, 12345), so the runs proceed in parallel only where each can get a private network namespace (Linux with unprivileged user namespaces), still running as the invoking user; elsewhere, such as macOS, they run one at a time. Set `GRID_ISOLATE=` to force serial runs, or `GRID_JOBS` to limit parallelism.
+
 `nix develop .#py27` followed by `make test` is equivalent to `make TARGET=py27 nix-test`. Outside Nix, plain `make test` uses the interpreter on `PATH` and expects dependencies to be installed. Set `PYTHON` to select a different interpreter. `VENV_DIR` changes the directory for managed virtualenvs, and `VENV` overrides the path of one environment. `NIX_OPTS` passes flags to `nix develop`.
 
 ### Serial tests
@@ -75,9 +79,9 @@ The CPython 2.7 environment covers the protocol parser, EtherNet/IP simulators, 
 
 ### CI and release
 
-GitHub Actions tests CPython 3.11 through 3.14 and the legacy CPython 2.7 target through the Nix flake. CPython 3.11 is the minimum maintained Python 3 version. Existing installations on older Python releases can continue to use compatible features.
+GitHub Actions tests CPython 3.11 through 3.14 and the legacy CPython 2.7 target through the Nix flake, on pull requests to master, pushes to master, and manual runs. Pushes to feature and fix branches don't run CI; test them with `make nix-grid` before opening a pull request. CPython 3.11 is the minimum maintained Python 3 version. Existing installations on older Python releases can continue to use compatible features.
 
-Branch CI and tagged releases use the same package verification workflow. A
+Pull request CI and tagged releases use the same package verification workflow. A
 version tag such as `v5.7.0` must match `version.py`. The release workflow
 passes the verified distributions to a separate job that publishes through
 the PyPI `pypi` Trusted Publishing environment.
