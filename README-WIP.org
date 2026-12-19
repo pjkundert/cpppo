@@ -30,7 +30,11 @@ edits only its own item, items stay separated by a blank line, and there are no 
 summary lines here. Two branches that each add an item at the same place will conflict; keep both.
 
 * Active
-None.
+** NEXT PR #126: Logix tag list, LOGIX_STRING, structure member paths (Russell Wing)
+[[file:README-WIP/PR126.org][Detail]]. Building on Russell's three commits (copyright assigned in
+#125) in branch =feature-logix-taglist=, with master merged in. Our fixes: the tag list cache key,
+Template routing only for virtual instances, and STRUCT write tests and status codes. It fixes
+master's tag-corrupting STRUCT write store, and advances #43 #44 #49 #88 #103 #104 #115 #125.
 
 * Done
 ** DONE PR #128: local test grid; GitHub CI only on pull requests and master
