@@ -146,6 +146,26 @@ with =init_tags=False=:
 So pycomm3's =LogixDriver= needs the Program Name object and Symbol attributes 3, 5, 6 and 10
 first. Its =CIPDriver= (generic messages, Identity) and =SLCDriver= (#124) need neither.
 
+* Open decisions (2026-12-19)
+1. *Write Tag Fragmented starting mid-element.* #126 rejects a STRUCT fragment that isn't whole
+   records ("not whole elements", logix.py:412-414), but never checks the fragment's offset:
+   =reply_elements= computes =offremains= (logix.py:224), and the write path ignores it
+   (=attribute[beg:end] = data=), so a mid-element fragment whose length happens to be whole
+   records is written misaligned, silently. pycomm3 splits a large write into connection-sized
+   chunks at arbitrary byte boundaries (logix_driver.py:1428-1446), so a large STRUCT or STRING
+   array write from pycomm3 would be refused, or misaligned. Reads already serve arbitrary byte
+   offsets for STRUCTs. Recommended: read-modify-write the affected records from the raw bytes,
+   which a STRUCT fragment already is.
+   The same gap exists for atomic arrays on master, and is deeper: a fragment that isn't a whole
+   number of elements can't even be parsed by =typed_data=. Likely, so pycomm3's large atomic
+   array writes probably fail against cpppo (to be tested). Separate item: a backlog entry.
+2. *Decoded members of a written =STRUCT_typed= record.* #126 stores only =.data.input=; the
+   other records also carry members decoded by =udt.STRUCT_typed=. Nothing in cpppo reads the
+   members (reads use =.data.input=, logix.py:436-441). Recommended: decode the written record
+   with the attribute's parser, so the attribute stays self-consistent.
+3. *Inconsistent tag declarations* refuse the whole tag list (0x0C, and a logged error).
+   Recommended: keep; it's a configuration error, better loud than silently partial.
+
 * Tasks
 ** DONE Decide: build on Russell's commits ourselves (copyright assigned in #125)
 ** DONE Branch =feature-logix-taglist= from =ac4f245= (his commits unchanged); merge master in
@@ -160,8 +180,8 @@ first. Its =CIPDriver= (generic messages, Identity) and =SLCDriver= (#124) need 
    =@0x6C/5/1= can't be parsed). Affected suites pass on py313 and py27 (32 tests).
 ** TODO STRUCT writes: =STRUCT_typed= write test via =client.write= (from =repro/struct_write_server.py=),
    decoded members in step, 0x13 for a short record, whole-element note
-** TODO LOGIX_STRING written through cpppo's client as well as pylogix
-** TODO Nit: Python 2 =encode= in =LOGIX_STRING.record=
+** DONE LOGIX_STRING written through cpppo's client (=5387dd2=: the test's =write()= uses =client.write=)
+** DONE Nit: =3395dc4= takes bytes (a Python 2 str) in =LOGIX_STRING.record= as they are
 ** TODO =make nix-grid=; =make nix-test-readme= (README.org changed); open our PR
 ** TODO Merge (=--no-ff=); close #125; comment on #43 #44 #88 #103 #104 #115
 ** TODO pycomm3: Program Name object (0x64) and Symbol attributes 3, 5, 6, 10 (from #123, or ours);
