@@ -149,8 +149,8 @@ first. Its =CIPDriver= (generic messages, Identity) and =SLCDriver= (#124) need 
 * Open decisions (2026-12-19)
 1. *Write Tag Fragmented starting mid-element.* #126 rejects a STRUCT fragment that isn't whole
    records ("not whole elements", logix.py:412-414), but never checks the fragment's offset:
-   =reply_elements= computes =offremains= (logix.py:224), and the write path ignores it
-   (=attribute[beg:end] = data=), so a mid-element fragment whose length happens to be whole
+   =reply_elements= computes =offremains= (logix.py:226), and the write path ignores it
+   (=attribute[beg:end] = data=, logix.py:468), so a mid-element fragment whose length happens to be whole
    records is written misaligned, silently. pycomm3 splits a large write into connection-sized
    chunks at arbitrary byte boundaries (logix_driver.py:1428-1446), so a large STRUCT or STRING
    array write from pycomm3 would be refused, or misaligned. Reads already serve arbitrary byte
