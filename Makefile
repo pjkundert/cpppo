@@ -26,13 +26,30 @@ else
 RUN_PYTHON = $(PYTHON)
 endif
 
-.PHONY: help all test test-class1-interop test-artifacts test-readme venv venv-setup install build build-check wheel clean analyze pylint
+# The interpreters the nix-grid target runs the suite on, and where each run's
+# log and result go.  The tests bind fixed loopback ports, so runs can only
+# proceed in parallel where each gets a private network namespace (Linux
+# unprivileged user namespaces); otherwise they run one at a time.  Set
+# GRID_ISOLATE= (empty) to force serial runs, or GRID_JOBS to limit parallelism.
+# GRID_NETNS brings up loopback in a new network namespace as a mapped root,
+# then runs its command in a nested user namespace as the invoking user, so
+# tests that depend on file permissions see the usual uid.
+GRID_TARGETS ?= py27 py311 py312 py313 py314
+GRID_DIR ?= $(CURDIR)/.grid
+GRID_NETNS = unshare --user --map-root-user --net sh -c 'ip link set lo up && exec unshare --user --map-user=$(shell id -u) --map-group=$(shell id -g) -- "$$@"' grid
+GRID_ISOLATE ?= $(shell $(GRID_NETNS) true >/dev/null 2>&1 && echo 1)
+GRID_JOBS ?= $(if $(GRID_ISOLATE),$(words $(GRID_TARGETS)),1)
+GRID_RUNS = $(addprefix nix-grid-,$(GRID_TARGETS))
+GRID_WRAP = $(if $(GRID_ISOLATE),$(GRID_NETNS))
+
+.PHONY: help all test test-class1-interop test-artifacts test-readme venv venv-setup install build build-check wheel clean analyze pylint nix-grid $(GRID_RUNS)
 all: help
 
 help:
 	@printf '%s\n' 'Cpppo development targets (GNU Make)' \
 	  '  make nix-test                       Run the suite on Nix CPython 3.13' \
 	  '  make TARGET=py27 nix-test           Run the suite on Nix CPython 2.7' \
+	  '  make nix-grid                       Run the suite on every Nix interpreter (GRID_TARGETS)' \
 	  '  make TARGET=py312 nix-test-enip     Run matching *_test.py files' \
 	  '  make nix-unit-client                Select tests by pytest keyword' \
 	  '  make nix-test TEST_ARGS=path::test  Pass pytest paths or additional flags' \
@@ -46,6 +63,31 @@ help:
 	  '  make nix-analyze / nix-pylint       Run linters' \
 	  '  make clean                         Remove local build and Python cache files' \
 	  '  See CLAUDE.md for interpreter, pytest, and serial options.'
+
+# Run the suite on each GRID_TARGETS interpreter; TEST_ARGS and PYTESTOPTS pass
+# through.  These explicit rules take precedence over the nix-% pattern below.
+# Each virtualenv is provisioned (needing the network) before its isolated run.
+# Provisioning runs one target at a time, since pip builds cpppo in the shared
+# build/ directory; a run then finds its virtualenv current.
+nix-grid:
+	@rm -rf "$(GRID_DIR)"; mkdir -p "$(GRID_DIR)"; \
+	for t in $(GRID_TARGETS); do \
+	    echo "$$t: provisioning $$(date +%T)"; \
+	    $(MAKE) --no-print-directory TARGET=$$t nix-venv-setup > "$(GRID_DIR)/$$t.log" 2>&1; \
+	done; \
+	echo "Testing $(GRID_TARGETS) with $(GRID_JOBS) job(s)$(if $(GRID_ISOLATE),, (no network isolation: serial)); logs in $(GRID_DIR)"; \
+	$(MAKE) --no-print-directory -j$(GRID_JOBS) GRID_ISOLATE=$(GRID_ISOLATE) $(GRID_RUNS); \
+	echo "== Grid results:"; cat "$(GRID_DIR)"/*.result; \
+	! grep -q '^FAIL' "$(GRID_DIR)"/*.result
+
+$(GRID_RUNS): nix-grid-%:
+	@mkdir -p "$(GRID_DIR)"; log="$(GRID_DIR)/$*.log"; \
+	echo "$*: started $$(date +%T)"; \
+	if $(MAKE) --no-print-directory TARGET=$* nix-venv-setup >> "$$log" 2>&1 \
+	   && $(GRID_WRAP) $(MAKE) --no-print-directory TARGET=$* nix-test >> "$$log" 2>&1; \
+	then result=PASS; else result=FAIL; fi; \
+	summary=$$(grep -E '^=+ .*(passed|failed|error|no tests ran).* in [0-9.]+ ?s' "$$log" | tail -1 | tr -d '='); \
+	echo "$$result $*:$${summary:- (no pytest summary; see $$log)} [$$(date +%T)]" | tee "$(GRID_DIR)/$*.result"
 
 # Use the flake's interpreter and GNU Make, even when invoked from another venv.
 nix-%:
@@ -133,7 +175,7 @@ pylint: $(TEST_ENV)
 	$(RUN_PYTHON) -m pylint . --disable=W,C,R --ignore=.venv,.nix-py2-bootstrap,build,dist
 
 clean:
-	rm -rf MANIFEST build dist auto *.egg-info .pytest_cache
+	rm -rf MANIFEST build dist auto *.egg-info .pytest_cache .grid
 	find . \( -name .git -o -name .venv \) -prune \
 	    -o -name '__pycache__' -prune -exec rm -rf {} + \
 	    -o -name '*.pyc' -type f -exec rm -f {} +

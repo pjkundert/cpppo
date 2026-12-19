@@ -1,17 +1,20 @@
 name: Python package
 
+# Test pull requests, and master itself (which also receives direct merges, eg. of releases).
+# Test feature and fix branches locally with "make nix-grid", or run this workflow by hand.
 on:
   push:
     branches:
       - master
-      - 'feature-**'
-      - 'feature/**'
-      - 'fix-**'
-      - 'fix/**'
   pull_request:
     branches:
       - master
   workflow_dispatch:
+
+# A new push to a pull request supersedes its unfinished run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
