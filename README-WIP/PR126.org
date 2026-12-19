@@ -130,6 +130,22 @@ So #126's change at logix.py:406 fixes it (run on the Linux test host, with #126
 - pycomm3: needs #123's Program Name object and Symbol attributes 3/5/6/7/10. Add pycomm3 to the
   =tests= extra (Python 3) then, and test =LogixDriver.open()=, the tag list, reads and writes.
 
+* pycomm3 readiness (checked 2026-12-19, pycomm3 1.2.16, its final release, 2025-12-22)
+=LogixDriver.open()= (logix_driver.py:164-199) does, against any non-Micro800 controller and even
+with =init_tags=False=:
+1. List Identity, and Get Attributes All on Identity: cpppo answers both. cpppo's default Product
+   Revision 0x0b14 makes =revision_major= 20, so pycomm3 names tags symbolically (instance IDs only
+   from 21) and asks for Symbol attribute 10 (from 18).
+2. =get_plc_name()=: Get Attributes All on the Program Name object (class 0x64, instance 1), a
+   STRING. It raises on failure, so =open()= fails. cpppo has no 0x64 object; #123 adds one.
+3. With =init_tags= (needed: =read= and =write= look each tag up in the uploaded list): Get Instance
+   Attribute List on 0x6B for attributes 1, 2, 3, 5, 6, 8 and 10. #126 answers only 1, 2 and 8, and
+   returns Attribute Not Supported for the whole request otherwise (taglist.py:483). #123 adds 3, 5,
+   6, 7 and 10.
+4. Templates: Get Attribute List 4, 5, 2, 1 and Read Template, which #126 answers.
+So pycomm3's =LogixDriver= needs the Program Name object and Symbol attributes 3, 5, 6 and 10
+first. Its =CIPDriver= (generic messages, Identity) and =SLCDriver= (#124) need neither.
+
 * Tasks
 ** DONE Decide: build on Russell's commits ourselves (copyright assigned in #125)
 ** DONE Branch =feature-logix-taglist= from =ac4f245= (his commits unchanged); merge master in
@@ -148,6 +164,8 @@ So #126's change at logix.py:406 fixes it (run on the Linux test host, with #126
 ** TODO Nit: Python 2 =encode= in =LOGIX_STRING.record=
 ** TODO =make nix-grid=; =make nix-test-readme= (README.org changed); open our PR
 ** TODO Merge (=--no-ff=); close #125; comment on #43 #44 #88 #103 #104 #115
+** TODO pycomm3: Program Name object (0x64) and Symbol attributes 3, 5, 6, 10 (from #123, or ours);
+   then pycomm3 (Python 3) in the =tests= extra and =LogixDriver= tests
 ** TODO Follow-ups: class-aware service parsing; #123 reworked on taglist; pycomm3 tests
 
 * Comment posted on #126 (2026-12-19)
