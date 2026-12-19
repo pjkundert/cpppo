@@ -748,14 +748,15 @@ def setup_tag( key, val ):
         if instance is None:
             # Instance doesn't exist; we'll need to instantiate the right Object Class.
             class_meta		= lookup( cls )
-            if class_meta and not getattr( class_meta, 'class_routed', () ):
+            if class_meta and not ( getattr( class_meta, 'class_routed', () )
+                                    or getattr( class_meta, 'class_routed_virtual', () )):
                 class_type 	= class_meta.__class__
             else:
-                # Nope, no Class "meta" object (or it answers only its own services for all its
-                # instances, eg. the Logix Symbol Object).  Create class Object on-the-fly, derived
-                # from our Message Router CIP Object's class.  Thus, these dynamically
-                # created Objects will understand all of the esoteric *Logix (or whatever
-                # Message Router's) services (eg. Read Tag [Fragmented]).
+                # Nope, no Class "meta" object (or it answers only its own services for its
+                # instances, eg. the Logix Symbol or Template Object).  Create class Object
+                # on-the-fly, derived from our Message Router CIP Object's class.  Thus, these
+                # dynamically created Objects will understand all of the esoteric *Logix (or
+                # whatever Message Router's) services (eg. Read Tag [Fragmented]).
                 class_type	= type( 'Class %5d/0x%04X' % ( cls, cls ),
                                   ( lookup( 0x02, 0 ).__class__,),
                                   {'class_id': cls} )

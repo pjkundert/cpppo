@@ -197,6 +197,42 @@ def test_symbol_list_unconnected_and_connected():
     assert missing == []
 
 
+def test_tags_placed_in_the_symbol_and_template_classes():
+    """A Tag placed at an instance of the Template class (0x6C) answers Read Tag and Get_Attribute_List
+    there, while the Template class still answers Read Template for its virtual instances (the
+    structures).  Get_Instance_Attribute_List goes to the Symbol class even at an instance (0x6B/8)
+    holding a placed Tag: it lists the Tags from that instance on."""
+    spares			= [ "Spare_%02d=REAL" % i for i in range( 10 ) ]
+    with simulator( "Wide.Member_00=DINT", "Wide.Member_01=DINT", "Placed@0x6C/5/1=INT[2]",
+                    "Pinned@0x6B/8/1=INT", *spares ) as address:
+        with client.connector( *address, timeout=5.0 ) as conn:
+            def send( request ):
+                conn.unconnected_send( request=request )
+                rpy,_		= client.await_response( conn, timeout=5.0 )
+                return rpy.enip.CIP.send_data.CPF.item[1].unconnected_send.request
+
+            def unconnected( service, path, payload ):
+                return send( parser.USINT.produce( service )
+                             + parser.EPATH.produce( {'segment': device.parse_path( path )} ) + payload )
+
+            rpy			= unconnected( 0x4C, "@0x6C/5/1", parser.UINT.produce( 2 ))
+            assert ( rpy.status, rpy.read_tag.data ) == ( 0x00, [ 0, 0 ] )
+            rpy			= unconnected( 0x03, "@0x6C/5", parser.UINT.produce( 1 ) + parser.UINT.produce( 1 ))
+            assert rpy.status == 0x00
+
+            controller,_	= symbols( send )
+            wide		= dict( ( name, typ ) for _,name,typ,_ in controller )["Wide"] & 0x0FFF
+            # (cpppo's client parses any 0xCC reply as Read Tag, so ask Get_Attribute_List instead)
+            rpy			= unconnected( 0x03, "@0x6C/%d" % wide,
+                                       parser.UINT.produce( 1 ) + parser.UINT.produce( 1 ))
+            assert rpy.status == 0x00
+
+            rpy			= unconnected( 0x55, "@0x6B/8", b''.join(
+                parser.UINT.produce( v ) for v in ( 3, 1, 2, 8 )))
+            assert rpy.status in ( 0x00, 0x06 )
+            assert struct.unpack( '<I', bytes( bytearray( rpy.service_code.data ))[:4] )[0] >= 8
+
+
 def test_tag_list_follows_the_served_tags():
     """The tag list is built again whenever the served Tags change, even when the symbol table is the
     same dict holding as many Tags (one replaced by another)."""

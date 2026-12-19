@@ -331,8 +331,10 @@ def subscript_tag( tag, element ):
 
 def lookup_class_routed( path, service ):
     """If the path addresses an Object class whose class instance answers this service for all of its
-    instances (Object.class_routed), return that class instance; otherwise None.  The class segment
-    may follow one symbolic scope segment, eg. [{'symbolic': 'Program:Main'}, {'class': 0x6B}, ...].
+    instances (Object.class_routed), or for the addressed instance because it doesn't exist as an
+    Object (Object.class_routed_virtual), return that class instance; otherwise None.  The class
+    segment may follow one symbolic scope segment, eg. [{'symbolic': 'Program:Main'}, {'class':
+    0x6B}, ...].
 
     """
     segments			= path.get( 'segment' ) if path else None
@@ -342,7 +344,14 @@ def lookup_class_routed( path, service ):
     if 'class' not in segments[lead]:
         return None
     target			= lookup( segments[lead]['class'], 0 )
-    return target if service in getattr( target, 'class_routed', () ) else None
+    if service in getattr( target, 'class_routed', () ):
+        return target
+    if service in getattr( target, 'class_routed_virtual', () ):
+        following		= segments[lead+1] if len( segments ) > lead + 1 else {}
+        instance		= following.get( 'instance', 0 )
+        if not instance or lookup( target.class_id, instance ) is None:
+            return target
+    return None
 
 
 def parse_int( x, base=10 ):
@@ -871,9 +880,16 @@ class Object( object ):
 
     # The service codes the class instance (0) answers for all of the class' instances, which need not
     # exist as Objects, beneath an optional leading symbolic scope (eg. a Logix "Program:<name>").  Eg.
-    # the Logix Symbol Object's Get_Instance_Attribute_List, whose instances are the Tags.  See
-    # lookup_class_routed.  Any other service is routed to the addressed instance, as usual.
+    # the Logix Symbol Object's Get_Instance_Attribute_List ("list the instances from N on"), whose
+    # instances are the Tags.  The class instance answers these even for an instance that exists as
+    # an Object (eg. a Tag placed at @0x6B/8/1).  See lookup_class_routed.
     class_routed		= ()
+
+    # The service codes the class instance answers for those of its instances that don't exist as
+    # Objects; eg. the Logix Template Object's Read Template, whose instances are the structure
+    # types.  A request to an instance that does exist (eg. a Tag placed at @0x6C/5/1) is routed to
+    # it, as usual, as is any other service.
+    class_routed_virtual	= ()
 
     # A derived class may specify its own parser and lock (and service, transit, used for logging)
     # This would be necessary if the same service numbers are used for different services.

@@ -418,9 +418,10 @@ class Symbol( Object ):
 
 class Template( Object ):
     """The Logix Template Object (Class 0x6C).  Its class instance (0) answers Get_Attribute_List and
-    Read Template for every structure; the instances are the templates, not Objects.  Read Template
-    shares service code 0x4C with Read Tag; logix's Read Tag parser parses a request to this class
-    as Read Template, into .read_template.offset/.count."""
+    Read Template for every structure; the instances are the templates, not Objects.  A request to an
+    instance that does exist as an Object (eg. a Tag placed at @0x6C/5/1) is routed to it, as usual.
+    Read Template shares service code 0x4C with Read Tag; logix's Read Tag parser parses a request to
+    this class as Read Template, into .read_template.offset/.count."""
     class_id			= 0x6C
 
     RD_TPL_NAM			= "Read Template"
@@ -428,7 +429,7 @@ class Template( Object ):
     RD_TPL_REQ			= 0x4C
     RD_TPL_RPY			= RD_TPL_REQ | 0x80
 
-    class_routed		= ( RD_TPL_REQ, Object.GA_LST_REQ )
+    class_routed_virtual	= ( RD_TPL_REQ, Object.GA_LST_REQ )
 
     def request( self, data, addr=None ):
         if self.RD_TPL_CTX in data:
