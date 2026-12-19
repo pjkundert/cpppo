@@ -978,7 +978,12 @@ class client( object ):
 
     def write( self, path, data, elements=1, offset=0, tag_type=None,
                route_path=None, send_path=None, timeout=None, send=True,
-               sender_context=b'', **kwds ):
+               sender_context=b'', structure_tag=None, **kwds ):
+        """Issue a Write Tag Fragmented request (or a Write Tag request, if offset is None) of data to
+        the specified path.  For a C*Logix STRUCT tag_type (0x02A0), supply its structure_tag (eg.
+        0x0FCE, for a Logix STRING), and the raw bytes of the elements' records as data.
+
+        """
         req			= dotdict()
         seg,elm,cnt		= device.parse_path_elements( path )
         if cnt is not None:
@@ -986,6 +991,10 @@ class client( object ):
         req.path		= { 'segment': [ dotdict( s ) for s in seg ]}
         if tag_type is None:
             tag_type		= parser.INT.tag_type
+        if tag_type == parser.STRUCT.tag_type:
+            assert structure_tag is not None, \
+                "A STRUCT write requires its structure_tag"
+            data		= dotdict( input=bytearray( data ))
         if offset is None:
             req.write_tag	= {
                 'elements':	elements,
@@ -999,6 +1008,9 @@ class client( object ):
                 'data':		data,
                 'type':		tag_type,
             }
+        if tag_type == parser.STRUCT.tag_type:
+            write		= req.write_tag if offset is None else req.write_frag
+            write.structure_tag	= structure_tag
         if send:
             self.req_send(
                 request=req, route_path=route_path, send_path=send_path, timeout=timeout,

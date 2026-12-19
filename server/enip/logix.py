@@ -514,9 +514,12 @@ class Logix( Message_Router ):
             result	       += USINT.produce(	data.service )
             result	       += EPATH.produce(	data.path )
             result	       += UINT.produce(		data.write_tag.type )
-            result	       += UINT.produce(		data.write_tag.setdefault( 
+            if data.write_tag.type == STRUCT.tag_type:
+                # A STRUCT's handle follows its type, before the element count (see __write_tag)
+                result	       += UINT.produce(	data.write_tag.structure_tag )
+            result	       += UINT.produce(		data.write_tag.setdefault(
                 'elements', len( data.write_tag.data )))
-            result	       += typed_data.produce(	data.write_tag )
+            result	       += typed_data.produce(	data.write_tag, structure_tag=False )
         elif ( data.get( 'service') == cls.WR_FRG_REQ
                or 'write_frag' in data and data.setdefault( 'service', cls.WR_FRG_REQ ) == cls.WR_FRG_REQ ):
             # We can NOT deduce the number of elements from len( write_frag.data );
@@ -526,10 +529,13 @@ class Logix( Message_Router ):
             result	       += USINT.produce(	data.service )
             result	       += EPATH.produce(	data.path )
             result	       += UINT.produce(		data.write_frag.type )
+            if data.write_frag.type == STRUCT.tag_type:
+                # A STRUCT's handle follows its type, before the element count (see __write_frag)
+                result	       += UINT.produce(	data.write_frag.structure_tag )
             result	       += UINT.produce(		data.write_frag.elements )
             result	       += UDINT.produce(	data.write_frag.setdefault(
                 'offset', 0x00000000 ))
-            result	       += typed_data.produce(	data.write_frag )
+            result	       += typed_data.produce(	data.write_frag, structure_tag=False )
         elif ( data.get( 'service' ) == cls.WR_TAG_RPY
                or data.get( 'service' ) == cls.WR_FRG_RPY ):
             result	       += USINT.produce(	data.service )
