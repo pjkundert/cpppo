@@ -125,6 +125,10 @@ def test_round_trip_custom_object( connected ):
             assert run( conn, 'set_attributes_all', '@0x372/1', widget_data( 0, "", [ 0, 0, 0 ], 0.0, "" )) == ( 0, True )
             assert widget.attribute['2'].value == "" and widget.attribute['6'].value == ""
 
+            # Called directly, without elements, it takes all of the octets supplied
+            req			= conn.set_attributes_all( '@0x372/1', new, send=False )
+            assert req.set_attributes_all.elements == len( new )
+
 
 def test_round_trip_identity( connected ):
     """Identity's Product Name is an SSTRING, in the middle of its attributes."""

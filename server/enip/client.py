@@ -924,12 +924,13 @@ class client( object ):
                 sender_context=sender_context, **kwds )
         return req
 
-    def set_attributes_all( self, path, data, elements=1, tag_type=None,
+    def set_attributes_all( self, path, data, elements=None, tag_type=None,
               route_path=None, send_path=None, timeout=None, send=True,
               sender_context=b'', **kwds ):
         """Convert the supplied tag_type data into USINTs if necessary, and perform the Set Attributes
         All.  Omit tag_type to supply raw unsigned bytes: the values of each of the Object's
-        settable Attributes, in order (as returned by Get Attributes All).
+        settable Attributes, in order (as returned by Get Attributes All).  The elements default to
+        all of the data supplied.
 
         """
         if elements is None:
