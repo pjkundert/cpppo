@@ -568,19 +568,16 @@ class Logix( Message_Router ):
 
         """
         result			= b''
-        if ( data.get( 'service' ) == cls.RD_TAG_REQ
-             or 'read_tag' in data and data.setdefault( 'service', cls.RD_TAG_REQ ) == cls.RD_TAG_REQ ):
+        if 'read_tag' in data and data.setdefault( 'service', cls.RD_TAG_REQ ) == cls.RD_TAG_REQ:
             result	       += USINT.produce(	data.service )
             result	       += EPATH.produce(	data.path )
             result	       += UINT.produce(		data.read_tag.elements )
-        elif ( data.get( 'service' ) == cls.RD_FRG_REQ
-               or 'read_frag' in data and data.setdefault( 'service', cls.RD_FRG_REQ ) == cls.RD_FRG_REQ ):
+        elif 'read_frag' in data and data.setdefault( 'service', cls.RD_FRG_REQ ) == cls.RD_FRG_REQ:
             result	       += USINT.produce(	data.service )
             result	       += EPATH.produce(	data.path )
             result	       += UINT.produce(		data.read_frag.elements )
             result	       += UDINT.produce(	data.read_frag.offset )
-        elif ( data.get( 'service' ) == cls.WR_TAG_REQ
-               or 'write_tag' in data and data.setdefault( 'service', cls.WR_TAG_REQ ) == cls.WR_TAG_REQ ):
+        elif 'write_tag' in data and data.setdefault( 'service', cls.WR_TAG_REQ ) == cls.WR_TAG_REQ:
             # We can deduce the number of elements from len( data )
             result	       += USINT.produce(	data.service )
             result	       += EPATH.produce(	data.path )
@@ -591,8 +588,7 @@ class Logix( Message_Router ):
             result	       += UINT.produce(		data.write_tag.setdefault(
                 'elements', len( data.write_tag.data )))
             result	       += typed_data.produce(	data.write_tag, structure_tag=False )
-        elif ( data.get( 'service') == cls.WR_FRG_REQ
-               or 'write_frag' in data and data.setdefault( 'service', cls.WR_FRG_REQ ) == cls.WR_FRG_REQ ):
+        elif 'write_frag' in data and data.setdefault( 'service', cls.WR_FRG_REQ ) == cls.WR_FRG_REQ:
             # We can NOT deduce the number of elements from len( write_frag.data );
             # write_frag.elements must be the entire number of elements being shipped, while
             # write_frag.data contains ONLY the elements being shipped in this Write Tag Fragmented

@@ -379,8 +379,7 @@ class HART( Message_Router ):
 
         """
         result			= b''
-        if ( data.get( 'service' ) == cls.RD_VAR_REQ
-             or cls.RD_VAR_CTX in data and data.setdefault( 'service', cls.RD_VAR_REQ ) == cls.RD_VAR_REQ ):
+        if cls.RD_VAR_CTX in data and data.setdefault( 'service', cls.RD_VAR_REQ ) == cls.RD_VAR_REQ:
             result	       += USINT.produce(	data.service )
             result	       += EPATH.produce(	data.path )
         elif data.get( 'service' ) == cls.RD_VAR_RPY:
@@ -394,7 +393,7 @@ class HART( Message_Router ):
                 else:
                     for typ,fld,dfl in cls.RD_VAR_RPY_FLD:			# Success; reply payload
                         result += typ.produce( data.read_var.get( fld, 0 ))	# eg. 'read_var.PV'
-        elif cls.PT_INI_CTX in data and data.setdefault( 'service', cls.RD_VAR_REQ ) == cls.RD_VAR_REQ:
+        elif cls.PT_INI_CTX in data and data.setdefault( 'service', cls.PT_INI_REQ ) == cls.PT_INI_REQ:
             result	       += USINT.produce(	data.service )
             result	       += EPATH.produce(	data.path )
             result	       += USINT.produce(	data.init.command )
