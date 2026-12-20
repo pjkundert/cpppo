@@ -103,7 +103,9 @@ ARRAY_BIT			= 0x2000
 PROGRAM_SYMBOL			= 0x1068	# Estimate: see above
 # The Symbol Attributes we answer: 1 Name, 2 Symbol Type, 3 Symbol Address, 5 Symbol Object Address,
 # 6 Software Control, 7 Bytes in one element, 8 Dimensions, 10 External Access.  A simulator has no
-# memory to address, so the addresses are made up; they only need to be present, and stable.
+# memory to address, so it gives each Symbol its instance number as its Symbol Address, and the
+# Symbol class in the top octet over it as its Symbol Object Address: distinct, and stable.  pycomm3
+# reads both, and uses neither.
 SYMBOL_ATTRIBUTES		= ( 1, 2, 3, 5, 6, 7, 8, 10 )
 BASE_TAG			= 1 << 26	# Software Control bit: a base Tag, not an alias
 EXTERNAL_READ_WRITE		= 0
@@ -511,10 +513,10 @@ def _symbols( data, tags ):
                 record	       += struct.pack( '<H', len( name )) + name
             elif a == 2:
                 record	       += struct.pack( '<H', m.symbol_type() )
-            elif a == 3:	# Symbol Address: opaque; a client does not interpret it
-                record	       += struct.pack( '<I', instance << 16 )
-            elif a == 5:	# Symbol Object Address: opaque, likewise
-                record	       += struct.pack( '<I', instance << 16 | 0x8000 )
+            elif a == 3:	# Symbol Address: made up (see above)
+                record	       += struct.pack( '<I', instance )
+            elif a == 5:	# Symbol Object Address: likewise
+                record	       += struct.pack( '<I', Symbol.class_id << 24 | instance )
             elif a == 6:	# Software Control: a base Tag, not an alias
                 record	       += struct.pack( '<I', BASE_TAG )
             elif a == 7:	# Bytes in one element
