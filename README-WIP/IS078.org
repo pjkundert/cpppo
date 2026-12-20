@@ -1,0 +1,86 @@
+#+TITLE: Issues #78 and #32: Request/reply context mismatch
+#+STARTUP: content
+#+TODO: TODO NEXT WAIT | DONE DROP
+
+[[file:../README-WIP.org][WIP index]]. https://github.com/pjkundert/cpppo/issues/78 and https://github.com/pjkundert/cpppo/issues/32
+
+* Summary
+| #78 | Replies arrive out of order from the device (Wireshark shows reply for index 1 first); =proxy.read= of 3 registers |
+| #32 | =Poller= on a Micro820, 1 tag per request; random "Request context mismatched"; worse at 0.5s cycle; code is on a pastebin (not read) |
+| Assert | =harvest=, client.py:1570-1573 (and "No Reply" at client.py:1566-1569) |
+| Cause #78 | Confirmed by the reporter's capture: the device reorders; cpppo pairs strictly in order |
+| Cause #32 | Likely a stale or late reply after a timeout; unconfirmed |
+| Plan    | Pair replies by a key unique on the connection; keep the session usable (decided 2026-12-19) |
+
+* Findings
+- =harvest= zips issued requests with =collect()= output and asserts that each reply context and service match its request (client.py:1564-1573). Replies are taken in arrival order.
+- Contexts are the request index as text (client.py:1310-1311). =pipeline= defaults to =depth=1, but =proxy= uses =depth= 2 (get_attribute.py:270), so 2 requests are in flight. A reorder by the device trips the assert (#78).
+- Reorder is possible on one TCP session, since the device may process requests concurrently (#78 capture; unverified for other devices).
+- On timeout or EOF =collect()= just returns (client.py:1512-1516), leaving the request unanswered. A later reply to it stays on the socket. Its comment says to terminate the connection (client.py:1507-1511).
+- Contexts restart at index 0 for each =operate= call (client.py:1313, default =index=0=). A late reply with context "0" can match a new request with context "0" and return wrong data, or mismatch on "1" (#32; unverified).
+- Closing the session: =@maintain_gateway= wraps =read= (get_attribute.py:417), but =read= is a generator, so the =with inst= (get_attribute.py:356-358) exits before iteration and cannot see errors raised while iterating. The caller must close the gateway, as the =try/except= in #78 does. =poll.loop= does it correctly, iterating inside =with via= (poll.py:113-116).
+- Failures also leave the client partially used: =client.__exit__= asserts no partial response (client.py:558-561).
+
+* Decisions (2026-12-19)
+1. Replies that arrive out of order are paired with their requests, and yielded in request order:
+   a device may answer out of order on one session, and the sender context exists to match them.
+2. After a timeout the session stays usable: with keys unique on the connection, a late reply
+   matches nothing in flight and is dropped, so it can't be paired with a later request. =proxy=
+   still closes its gateway on errors, as before.
+
+* Evidence for the connected case
+A Logix doesn't echo the sender context on a Class 3 (Send Unit Data) reply (cpppo's own note,
+client.py, from 2020 hardware tests), so a connected reply is matched by the sequence count of
+its connected data item. libplctag's Logix emulator echoes it (=src/tools/ab_server/cpf.c=:
+reads =conn_seq= from the request, writes it in the reply), and libplctag notes that a connected
+reply's identity is its connection ID and sequence number (=session.c=, near its sender context
+check). Not yet confirmed on a real controller. libplctag also uses the echoed sender context to
+drop late replies to timed-out requests, as #32 needs.
+
+* Design
+- The key a reply is matched by: an unconnected request's sender context, from a counter on the
+  connection (not the operation index, which restarts at 0 on every call); a connected request's
+  sequence count. A connected send still carries an empty sender context, as a Logix sees today.
+- =issue= yields each operation with its request's key (one key for the operations in a Multiple
+  Service Packet), and records it as outstanding on the connection; =collect= yields each reply
+  with its response's key.
+- =harvest= holds replies that arrive before their request's turn, yields them in request order,
+  and drops (and logs) any reply whose key is outstanding for no request. When the connection
+  times out or closes with a request unanswered, it raises =NoReplyError=; a reply with the wrong
+  service raises =ReplyError=. Either way, and when the caller stops early, the outstanding keys
+  are forgotten, so their late replies are dropped.
+- =@maintain_gateway= runs a generator method (eg. =proxy.read=) inside the gateway's =with=, so an
+  exception raised while iterating closes the gateway; stopping early doesn't.
+- Tests: a TCP relay between cpppo's client and simulator that reorders, delays or withholds
+  replies, for single requests, Multiple Service Packets and Class 3 connections; and =proxy.read=
+  closing its gateway on such an error.
+
+* Tasks
+** DONE Decide: pair by key and keep the session usable (2026-12-19)
+** TODO The relay and the failing tests
+** TODO Keys, outstanding set, =harvest= by key, the two exceptions
+** TODO =@maintain_gateway= for generator methods
+** TODO =make nix-grid=; =make nix-test-readme=
+** TODO Our PR; comments on #78 and #32 (the #32 pastebin code, from 2017, isn't needed)
+
+* Draft comment
+#+begin_src markdown
+Thanks for the report and the capture.
+
+cpppo issues several requests on one session and pairs each reply
+with the next request in order. If the device answers out of order,
+or a late reply arrives after an earlier request timed out, the
+context check fails.
+
+After any such failure the session must be discarded and a new one
+opened, since later replies cannot be matched reliably. With
+`proxy.read` (a generator) please close the gateway in your own
+`except` block, as you do, or use `poll.run`, which does this for you.
+
+I will look at making cpppo match replies by context, and at closing
+the session itself when a mismatch occurs.
+
+To confirm the cause for the Micro820 case, could you post the
+INFO-level log (`cpppo.log_cfg['level'] = logging.INFO`) from just
+before the first error, and whether any timeouts occur earlier?
+#+end_src
