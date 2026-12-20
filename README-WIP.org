@@ -31,7 +31,7 @@ summary lines here. Two branches that each add an item at the same place will co
 
 * Active
 ** NEXT Release 6.0.0: class-aware CIP service parsing
-[[file:README-WIP/CIP-service-parsing.org][Detail]]. Our own work, on =feature-class-service-parsing=.
+[[file:README-WIP/PR133.org][Detail]]. Our PR #133, on =feature-class-service-parsing=.
 CIP service codes 0x4B-0x63 are object class specific, but every class registers into one shared
 service table, so two classes can't define the same code (Read Tag vs Read Template, HART vs
 Logix, HART vs PCCC in #124). A request's service code and path are parsed the same way for every

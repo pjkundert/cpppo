@@ -2,8 +2,8 @@
 #+STARTUP: content
 #+TODO: TODO NEXT WAIT | DONE DROP
 
-[[file:../README-WIP.org][Index]]. Our own work, on branch =feature-class-service-parsing=; no PR yet
-(rename this file to =PR<N>.org= when one is opened). Decided 2026-12-19, and re-reviewed against
+[[file:../README-WIP.org][Index]]. Our PR #133 (https://github.com/pjkundert/cpppo/pull/133), on branch
+=feature-class-service-parsing=. Decided 2026-12-19, and re-reviewed against
 master after 5.9.0 the same day (see [[*Re-review after 5.9.0][Re-review after 5.9.0]]).
 
 * The CIP model
