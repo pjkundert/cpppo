@@ -335,11 +335,16 @@ def parse_operations( tags, fragment=False, int_type=None, **kwds ):
         yield opr
 
 
+ABANDONED_KEYS			= 256	# The reply_keys of unanswered requests to remember (see harvest)
+
+
 def reply_key( enip ):
     """The key pairing a reply with its request, from either's encapsulation (eg. data.enip): for a
     Class 3 connected request or reply (Send Unit Data), the sequence count of its connected data
     item (an int); otherwise, its sender context (bytes, with any NUL padding removed).  A C*Logix
     doesn't return the sender context on a Class 3 connection, but does return the sequence count.
+    The keys sent are never empty (b'') or 0, so a counterparty that doesn't return them (eg. it
+    returns the default b'' or 0) can be detected (see harvest).
 
     """
     sequence			= enip.get( 'CIP.send_data.CPF.item[1].connection_data.sequence' )
@@ -464,7 +469,9 @@ class client( object ):
         self.dialect		= dialect # May be (temporarily) changed
         self.sent_key		= None	# The reply_key of the last request sent
         self.sent_contexts	= 0	# The sender contexts issued, each unique on this session
-        self.outstanding	= {}	# reply_key --> replies expected to requests issued
+        self.outstanding	= collections.OrderedDict() # reply_key --> replies expected, as issued
+        self.abandoned		= collections.deque( maxlen=ABANDONED_KEYS ) # reply_keys given up on
+        self.in_order		= False	# Has the counterparty not returned a reply_key?
         # If provided, we'll disable/enable a profiler around the I/O code, to avoid corrupting the
         # profile data with arbitrary I/O related delays
         self.profiler		= profiler
@@ -1601,9 +1608,12 @@ class connector( client ):
 
         Each reply is paired with its request by their reply_key, not by the order of arrival: a
         device may answer the requests in flight out of order.  A reply arriving before its request's
-        turn is held 'til then, and a reply for no request in flight (eg. a late reply to a request
-        that timed out) is dropped.  If the timeout expires or the session closes before a request's
-        reply arrives, raises NoReplyError.  A reply that answers another service than its
+        turn is held 'til then, and a late reply to a request that timed out (or was abandoned) is
+        dropped.  A reply whose key was never sent shows that the counterparty doesn't return it, so
+        it is paired with the earliest request in flight of its kind (Class 3 connected, or not), in
+        order; with such a counterparty, a reply out of order or late can again be paired with the
+        wrong request.  If the timeout expires or the session closes before a request's reply
+        arrives, raises NoReplyError.  A reply that answers another service than its
         request's raises ReplyError; this detects situations where (for example), the C*Logix
         responds to a Multiple Service Packet request with a general 0x1E error status to the entire
         Multiple Service Packet request, *not* individual responses; this mismatch cannot be
@@ -1623,11 +1633,19 @@ class connector( client ):
                                 idx, req_ctx, "%ss" % timeout if timeout is not None else "session",
                                 parser.enip_format( op ), parser.enip_format( req ), self ))
                     rpy_ctx	= col[0]
-                    if self.outstanding.get( rpy_ctx, 0 ) <= len( early.get( rpy_ctx, () )):
-                        log.warning( "Dropping a reply to no request in flight (Context: %10r), eg. one that"
-                                     " timed out: %s", rpy_ctx, parser.enip_format( col[1] ))
-                        continue
-                    early.setdefault( rpy_ctx, [] ).append( col )
+                    key		= rpy_ctx
+                    if self.outstanding.get( key, 0 ) <= len( early.get( key, () )):
+                        if key in self.abandoned:
+                            log.warning( "Dropping a late reply to a request abandoned (Context: %10r): %s",
+                                         key, parser.enip_format( col[1] ))
+                            self.abandoned.remove( key )
+                            continue
+                        key	= self.in_order_key( rpy_ctx, early )
+                        if key is None:
+                            log.warning( "Dropping a reply to no request in flight (Context: %10r): %s",
+                                         rpy_ctx, parser.enip_format( col[1] ))
+                            continue
+                    early.setdefault( key, [] ).append( col )
                 (rpy_ctx,rpy,sts,val) = early[req_ctx].pop( 0 )
                 self.outstanding[req_ctx] -= 1
                 if not self.outstanding[req_ctx]:
@@ -1640,8 +1658,24 @@ class connector( client ):
                 yield idx,dsc,req,rpy,sts,val
         finally:
             # Any requests still outstanding are abandoned; drop their replies when they arrive
+            self.abandoned.extend( self.outstanding )
             self.outstanding.clear()
             collected.close()
+
+    def in_order_key( self, rpy_ctx, early ):
+        """The reply_key of the earliest request in flight of the same kind as a reply carrying a
+        reply_key never sent (a Class 3 connected sequence count, an int, or a sender context), or
+        None if there is none.  The counterparty doesn't return the reply_key, so pair its replies in
+        order."""
+        connected		= isinstance( rpy_ctx, int )
+        for key,count in self.outstanding.items():
+            if isinstance( key, int ) == connected and count > len( early.get( key, () )):
+                if not self.in_order:
+                    log.warning( "%r doesn't return the %s of its requests (got %r); pairing its replies in order",
+                                 self, "sequence count" if connected else "sender context", rpy_ctx )
+                    self.in_order = True
+                return key
+        return None
 
     # 
     # synchronous
@@ -2131,16 +2165,15 @@ class explicit( connector ):
                         connection=None, sequence=None, **kwds ):
         """If connection and/or sequence not supplied default to the established Forward Open
         O_T_connection_ID, and/or the next sequence number for the O_T_connection_ID (starting w/
-        sequence == 0 for each connection).
+        sequence == 1 for each connection, and never 0: see reply_key).
 
         """
         if self._class1:
             raise ValueError( "Use unconnected explicit messaging or a separate Class 3 connection" )
         if connection is None:
             connection		= self.established.forward_open.O_T.connection_ID
-        if sequence is None: # advance sequence, ensuring it remains in valid CIP INT range (0,2^16]
-            sequence		= self.seqs.get( connection, -1 ) + 1 # 0, 1, ...
-            sequence	       %= 2**16
+        if sequence is None: # advance sequence, ensuring it remains in valid CIP UINT range [1,2^16)
+            sequence		= self.seqs.get( connection, 0 ) % 0xFFFF + 1 # 1, 2, ..., 65535, 1, ...
             self.seqs[connection] = sequence
         # Disappointingly, C*Logix PLCs do *not* respond with the supplied Sender Context; send none
         # (its reply is paired with its request by the sequence count; see reply_key).

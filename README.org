@@ -1188,8 +1188,10 @@
      count, so a device may answer the requests in flight in any order; the
      replies are yielded in request order.  If a request's reply doesn't
      arrive within the =timeout=, =client.NoReplyError= is raised; the session
-     remains usable, and the reply is dropped if it arrives later.  The
-     6-tuples yielded are comprised of these items:
+     remains usable, and the reply is dropped if it arrives later.  If the
+     device doesn't return the sender context (or sequence count), its
+     replies are paired in order.  The 6-tuples yielded are comprised of these
+     items:
 
      | Item    | Description                                                 |
      |---------+-------------------------------------------------------------|

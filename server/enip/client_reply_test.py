@@ -121,6 +121,15 @@ def swapped():
     return policy
 
 
+def anonymous( frame, send ):
+    """A policy blanking each reply's sender context, and a Class 3 connected reply's sequence count,
+    as a counterparty that doesn't return them might."""
+    frame			= frame[:12] + b'\x00' * 8 + frame[20:]	# Encapsulation sender context
+    if struct.unpack( '<H', frame[:2] )[0] == 0x70:			# Send Unit Data
+        frame			= frame[:44] + b'\x00\x00' + frame[46:]	# Connected data item sequence count
+    send( frame )
+
+
 def delayed():
     """A policy holding the first reply 'til the next arrives, then sending it just before that one;
     the rest are sent at once.  The first request times out, and its reply arrives late."""
@@ -209,6 +218,32 @@ def test_connected_replies_out_of_order():
             via.policy		= swapped()
             got			= values( connection.pipeline(
                 operations=client.parse_operations( NAMES ), depth=2, timeout=5.0 ))
+    assert got == [ [ v ] for v in VALUES ]
+
+
+def test_unconnected_replies_without_sender_context_are_paired_in_order():
+    """A counterparty that doesn't return the sender context has its replies paired in order."""
+    with relayed( *TAGS ) as via:
+        with client.connector( *via.address, timeout=5.0 ) as conn:
+            assign( conn )
+            via.policy		= anonymous
+            got			= values( conn.pipeline(
+                operations=client.parse_operations( NAMES ), depth=2, timeout=5.0 ))
+            assert conn.in_order
+    assert got == [ [ v ] for v in VALUES ]
+
+
+def test_connected_replies_without_sequence_count_are_paired_in_order():
+    """A Class 3 counterparty that doesn't return the sequence count has its replies paired in
+    order."""
+    with relayed( *TAGS ) as via:
+        connection		= client.explicit( *via.address, timeout=5.0, connection_path=None )
+        with connection:
+            assign( connection )
+            via.policy		= anonymous
+            got			= values( connection.pipeline(
+                operations=client.parse_operations( NAMES ), depth=2, timeout=5.0 ))
+            assert connection.in_order
     assert got == [ [ v ] for v in VALUES ]
 
 
