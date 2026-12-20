@@ -1,0 +1,91 @@
+#+TITLE: Write Tag Fragmented within elements of atomic arrays
+#+STARTUP: content
+#+TODO: TODO NEXT WAIT | DONE DROP
+
+[[file:../README-WIP.org][WIP index]]. Ours; no GitHub issue. Found while testing #126 and #123
+with pycomm3.
+
+* Findings (from the backlog, 2026-12-19)
+A Write Tag Fragmented (0x53) carries the bytes at a byte .offset into the elements written; a
+fragment may begin and end mid-element. Line numbers are as of =feature-logix-taglist=, 2026-12-19.
+- *Clients.*
+  - pycomm3 1.2.16 cuts the encoded value into connection-size byte chunks with no regard to
+    element size (logix_driver.py:1428-1446): =segment_size = connection_size - header=. Its
+    connection size is 4000 with a Large Forward Open (cip_driver.py:139), which cpppo serves
+    (device.py:2119, 2568), so a write fragments past roughly 3,950 bytes (about 990 DINTs or
+    REALs, 490 LINTs); 500 after a fallback to a small Forward Open (cip_driver.py:91). Any
+    chunk boundary that isn't a multiple of the element size lands mid-element: never for SINT
+    or USINT, but for INT, DINT, REAL or LINT whenever segment_size isn't a multiple of 2, 4 or
+    8, which depends on the tag name's length.
+  - pylogix 1.1.7 splits by values, so its fragments are whole elements: =self.Offset +=
+    len(w) * size= (pylogix/eip.py:618-624).
+  - cpppo's client: =client.write(..., offset=...)= sends what it's given; its pipeline splits
+    by elements.
+- *Confirmed 2026-12-19* by =pycomm3_test.py::test_pycomm3_writes_a_large_dint_array_in_fragments=
+  (=feature-logix-program-name=, =89a5c52=, an expected failure): pycomm3 writing =Big{2000}=
+  (DINT[2000]) fails; the simulator logs "((byte)) detected no progress before finding acceptable
+  symbol" and drops the connection, with no reply. The same test for a 60-element STRING array
+  passes (the STRUCT path below). Remove the =xfail= when this is fixed.
+- *Server parsing.* =__write_frag= (logix.py:724-747) parses type, elements and offset, then
+  =typed_data= (parser.py:2007) for the rest, as a terminal loop of whole elements of the type
+  (eg. =INT()= then =move_if= to =.data=, parser.py:2089-2093). A trailing partial element fails
+  the parse (above). Note that any unparseable request closes the connection rather than
+  answering with an error status: worth its own look.
+  =feature-logix-program-name= also limits a plain Write Tag's data to its elements
+  (=a0b23b1=, an =elements_limit= on =typed_data=), since pycomm3 sends a single Write Tag twice.
+- *Server writing.* =reply_elements= computes =begadvance= and =offremains= (logix.py:266-267),
+  then the write stores whole parsed elements at =attribute[beg:end]= (logix.py:499), ignoring
+  =offremains=. A mid-element offset whose data is whole elements long is written one element
+  early, silently.
+- *Reads* already assert that a non-STRUCT offset is whole elements (logix.py:484-486), so a
+  Read Tag Fragmented at a mid-element offset fails the same way (pycomm3 reads by the reply's
+  length, so its offsets are whole elements, but check).
+- *STRUCTs are done* (=feature-logix-taglist=): =Logix.struct_write_elements= (logix.py:165-204)
+  merges a fragment's raw bytes into the whole elements it covers, read-modify-write, then
+  stores them from an element boundary; =STRUCT.element= / =udt.STRUCT_typed.element= rebuild
+  each record. Tested by =udt_test.py::test_logix_udt_write= and
+  =logix_string_test.py::test_logix_string_written_in_fragments=.
+- *Approach.* Generalize =struct_write_elements= to atomic types: when the offset or length
+  isn't whole elements, take the fragment as raw bytes (parse =typed_data= as octets for 0x53,
+  or re-produce the parsed elements), splice them into the produced bytes of the covered
+  elements, and parse those back into values. Keep the whole-element fast path. Check BOOL
+  (0xC1, one byte per element in cpppo) and DWORD bit arrays (0xD3).
+- *Status codes.* Use 0x13 (not enough data) and 0x15 (too much data) as for STRUCTs; 0xFF
+  with extended status 0x2105 for beyond the end of the tag.
+- *Not atomic* with respect to another client writing the same elements between fragments; a
+  real controller has the same window, so leave it, documented.
+- *Tests.*
+  - cpppo's client: fragments of a DINT array split at odd byte offsets (eg. 4000 bytes in
+    3-byte-skewed pieces), read back.
+  - pycomm3 (once =feature-logix-program-name= lands): write a 2,000-element DINT array,
+    and a 1,000-element INT array under a 1-character and a 2-character tag name, so the
+    chunk boundaries fall mid-element; read back through cpppo's client.
+
+* Plan
+- *Parse* (=__write_frag=, logix.py): give the data's =typed_data= a =limit= of the whole
+  elements remaining, for a type of fixed size, so a fragment ending within an element parses its
+  whole elements and leaves the tail unparsed, rather than failing. The remaining length comes
+  from the request's raw =.input=, which the server parses from its start (device.py, both the
+  routed request and each request of a Multiple Service Packet); without it (eg. a test parsing
+  bytes directly), parse everything, as now.
+- *Write* (=Logix.request=): a fragment of an atomic type that begins or ends within an element
+  takes its exact bytes from the raw request (after the header), merges them into the encoding of
+  the elements they cover, decodes those, and writes them from an element boundary: the STRUCT
+  merge (=struct_write_elements=) generalized. Exact bytes, not the parsed values re-encoded: a
+  misaligned REAL could be a signalling NaN, which a round trip through a Python float would alter.
+  A fragment of whole elements keeps today's path.
+- *Statuses* as for STRUCTs: 0x13 no data; 0x15 a fragment beyond the elements; 0xFF/0x2105 beyond
+  the end of the tag.
+- *Out of scope*: Read Tag Fragmented at a mid-element offset of an atomic type (logix.py asserts
+  whole elements; clients read at the offsets of the replies, which are whole elements); a plain
+  Write Tag's trailing data (pycomm3 sends it twice: fixed on =feature-logix-program-name=,
+  =000771c= and =a0b23b1=, with #123).
+- *Tests*: cpppo's client writes a DINT, an INT and a REAL array in fragments cut 3 bytes into an
+  element, read back; a fragment beyond the elements (0x15) and beyond the tag (0x2105). The
+  pycomm3 =xfail= on =feature-logix-program-name= then passes (check when that branch merges).
+
+* Tasks
+** TODO The failing tests
+** TODO The parse limit, and the merge for atomic types
+** TODO =make nix-grid=; =make nix-test-readme=
+** TODO Our PR; merge; then the 5.9.0 release (ask first)
