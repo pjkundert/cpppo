@@ -471,6 +471,9 @@ class Logix( Message_Router ):
                         data[context].type, attribute.parser.tag_type )
                 if attribute.parser.tag_type == STRUCT.tag_type or data.service == self.WR_FRG_RPY:
                     self.write_elements( attribute, data, context )
+                elif data.service == self.WR_TAG_RPY and data[context].get( 'elements' ):
+                    # Octets beyond the elements are ignored; pycomm3 sends its Write Tag twice in a row.
+                    data[context].data = data[context].data[:data[context].elements]
             else:
                 raise AssertionError( "Unhandled Service Reply" )
 
