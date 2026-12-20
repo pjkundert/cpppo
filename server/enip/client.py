@@ -103,6 +103,16 @@ class MSVCStatusError( ENIPStatusError ):
             status=status, message=message or "Response EtherNet/IP Multiple Service status: 0x%02x" )
 
 
+class ReplyError( Exception ):
+    """A reply that can't be the one to its request (eg. it answers another service).  The session
+    stays usable: a later reply is paired with its own request."""
+
+
+class NoReplyError( ReplyError ):
+    """No reply to a request in flight arrived within the timeout, or the session was closed.  Its
+    reply, if it arrives later, is dropped."""
+
+
 def format_path( segments, count=None ):
     """Format some simple path segment lists in a human-readable form.  Raises an Exception if
     unrecognized (only [{'symbolic': <tag>}, ...] or [{'class': ...}, {'instance': ...},
@@ -325,6 +335,19 @@ def parse_operations( tags, fragment=False, int_type=None, **kwds ):
         yield opr
 
 
+def reply_key( enip ):
+    """The key pairing a reply with its request, from either's encapsulation (eg. data.enip): for a
+    Class 3 connected request or reply (Send Unit Data), the sequence count of its connected data
+    item (an int); otherwise, its sender context (bytes, with any NUL padding removed).  A C*Logix
+    doesn't return the sender context on a Class 3 connection, but does return the sequence count.
+
+    """
+    sequence			= enip.get( 'CIP.send_data.CPF.item[1].connection_data.sequence' )
+    if sequence is not None:
+        return sequence
+    return parse_context( enip.sender_context.input )
+
+
 def enip_replies( response, multiple=False ):
     """Return valid EtherNet/IP response(s), or Falsey (None if nothing, {} if EOF).  Raises Exception
     if invalid response, EnipStatusError if valid but unsuccessful.
@@ -439,6 +462,9 @@ class client( object ):
         self.conn		= None
         self.udp		= udp
         self.dialect		= dialect # May be (temporarily) changed
+        self.sent_key		= None	# The reply_key of the last request sent
+        self.sent_contexts	= 0	# The sender contexts issued, each unique on this session
+        self.outstanding	= {}	# reply_key --> replies expected to requests issued
         # If provided, we'll disable/enable a profiler around the I/O code, to avoid corrupting the
         # profile data with arbitrary I/O related delays
         self.profiler		= profiler
@@ -1214,6 +1240,7 @@ class client( object ):
                   len( data.input ) - len( data.enip.input ),
                   len( data.enip.input ), len( data.input ))
 
+        self.sent_key		= reply_key( data.enip )
         with self._unprofiled_io():
             self.send( data.input, timeout=timeout )
         return data
@@ -1307,20 +1334,32 @@ class connector( client ):
             log.normal( "Connect:  Success in %7.3f/%7.3fs", misc.timer() - begun,
                         misc.inf if timeout is None else timeout )
 
-    def index_to_sender_context( self, index ):
-        return str( index ).encode( 'iso-8859-1' )
+    def next_sender_context( self ):
+        """A sender context unique on this session (for 99,999,999 requests), so a reply arriving after
+        its request timed out can't be taken for a later request's."""
+        self.sent_contexts	= self.sent_contexts % 99999999 + 1
+        return str( self.sent_contexts ).encode( 'iso-8859-1' )
+
+    def sent( self, count=1 ):
+        """Record the request just sent as outstanding, for count replies (eg. one for each request in
+        a Multiple Service Packet), returning the key its replies will carry (see reply_key)."""
+        key			= self.sent_key
+        self.outstanding[key]	= self.outstanding.get( key, 0 ) + count
+        return key
 
     def issue( self, operations, index=0, fragment=False, multiple=0, timeout=None ):
         """Issue a sequence of I/O operations, returning the corresponding sequence of:
         (<index>,<context>,<descr>,<op>,<request>).  If a non-zero 'multiple' is provided, bundle
         requests 'til we exceed the specified multiple service packet request size limit.
 
-        Each op is instrumented with a sender_context based on the provided 'index', indicating the
-        actual EtherNet/IP CIP request it is part of.  This can be used to detect how many actual
-        I/O requests are on the wire if some are merged into Multiple Service Packet requests and
-        some are single requests.
+        The 'index' counts the actual EtherNet/IP CIP requests from the provided 'index'; all the
+        operations merged into one Multiple Service Packet request share it.  This can be used to
+        detect how many actual I/O requests are on the wire.
 
-        C*Logix PLCs do *not* respond with the supplied Sender Context over Class 3 connections.
+        The <context> is the key its reply will carry (see reply_key): its request's sender context,
+        unique on this session, or for a Class 3 connected request its sequence count (C*Logix PLCs
+        do *not* respond with the supplied Sender Context over Class 3 connections).  Each is
+        recorded in self.outstanding 'til harvested.
 
         Requests are variable in size due to the path (may have long symbolic names).  Read replies
         and Write requests are variable in size due to data type and length.  Unfortunately, Reads
@@ -1344,7 +1383,7 @@ class connector( client ):
         size (so it isn't merged, by default)
 
         """
-        sender_context		= self.index_to_sender_context( index )
+        sender_context		= self.next_sender_context()
         reqsiz = reqmin		= 68
         rpysiz = rpymin		= 68
         requests		= []	# If we're collecting for a Multiple Service Packet
@@ -1440,9 +1479,11 @@ class connector( client ):
                                     misc.inf if timeout is None else timeout, "Multiple Service Packet",
                                     reqsiz, reqest, rpysiz, rpyest, multiple,
                                     parser.enip_format( mul ))
-                    log.detail( "Sending %2d (Context %10r)", len( requests ), sender_context )
+                    key		= self.sent( count=len( requests ))
+                    sender_context = self.next_sender_context()
+                    log.detail( "Sending %2d (Context %10r)", len( requests ), key )
                     for d,o,r in requests:
-                        yield index,sender_context,d,o,r
+                        yield index,key,d,o,r
                     index      += 1
                     requests	= []
                     requests_paths = {}
@@ -1460,11 +1501,11 @@ class connector( client ):
                     log.detail( "Sent %7.3f/%7.3fs: %s %s", elapsed,
                                 misc.inf if timeout is None else timeout, descr,
                                 parser.enip_format( req ))
-                log.detail( "Sending  1 (Context %10r)", sender_context )
-                yield index,sender_context,descr,op,req
+                key		= self.sent()
+                sender_context	= self.next_sender_context()
+                log.detail( "Sending  1 (Context %10r)", key )
+                yield index,key,descr,op,req
                 index	       += 1
-
-            sender_context	= self.index_to_sender_context( index )
 
         # No more operations!  Issue the (final) Multiple Service Packet w/ remaining requests
         if multiple and requests:
@@ -1476,17 +1517,19 @@ class connector( client ):
                 log.detail( "Sent %7.3f/%7.3fs: %s %s", elapsed,
                             misc.inf if timeout is None else timeout, "Multiple Service Packet",
                             parser.enip_format( req ))
-            log.detail( "Sending %2d (Context %10r)", len( requests ), sender_context )
+            key			= self.sent( count=len( requests ))
+            log.detail( "Sending %2d (Context %10r)", len( requests ), key )
             for d,o,r in requests:
-                yield index,sender_context,d,o,r
+                yield index,key,d,o,r
 
     def collect( self, timeout=None ):
         """Yield collected request replies 'til timeout expires or session terminates (raising
         StopIteration), or until a GeneratorExit is raised (no more responses expected, and
         generator was discarded).  Yields a sequence of: (<context>,<reply>,<status>,<value>).
 
-        <context> is a bytes string (any NUL padding on the right removed); All replies in a
-        Multiple Service Packet response will have the same <context>.
+        <context> is the response's reply_key: its sender context, a bytes string (any NUL padding
+        on the right removed), or for a Class 3 connected reply its sequence count.  All replies in
+        a Multiple Service Packet response will have the same <context>.
 
         <reply> is the individual parsed read/write reply, regardless of whether it came back as an
         individual response, or as part of a Multiple Service Packet payload.
@@ -1514,7 +1557,7 @@ class connector( client ):
                 # A timeout/EOF means no response collected, and none (reliably) expected: upstream
                 # can determine "health" of that fact.
                 return
-            ctx			= parse_context( response.enip.sender_context.input )
+            ctx			= reply_key( response.enip )
             log.detail( "Receive %2d (Context %10r)", len( replies ), ctx )
             assert replies, \
                 "Receive %2d (Context %10r): Mismatched; failed to locate replies in: %s" % (
@@ -1542,8 +1585,8 @@ class connector( client ):
 
     def harvest( self, issued, timeout=None ):
         """As we iterate over issued requests, collect the corresponding replies, match them up, and
-        yield them as: (<index>,<descr>,<request>,<reply>,<status>,<value>).  We use the "lazy" zip
-        to only collect responses as we need them.
+        yield them as: (<index>,<descr>,<request>,<reply>,<status>,<value>).  We only collect
+        responses as we need them.
 
         Invoke this directly with self.issue(...) to synchronously issue requests and collect their
         responses:
@@ -1556,21 +1599,49 @@ class connector( client ):
         simultaneously, and then issue multiple requests before starting to harvest the results (see
         pipeline).
 
-        Each response context and service code must match the request; this detects situations where
-        (for example), the C*Logix responds to a Multiple Service Packet request with a general 0x1E
-        error status to the entire Multiple Service Packet request, *not* individual responses; this 
-        mismatch cannot be determined by the collect layer.
+        Each reply is paired with its request by their reply_key, not by the order of arrival: a
+        device may answer the requests in flight out of order.  A reply arriving before its request's
+        turn is held 'til then, and a reply for no request in flight (eg. a late reply to a request
+        that timed out) is dropped.  If the timeout expires or the session closes before a request's
+        reply arrives, raises NoReplyError.  A reply that answers another service than its
+        request's raises ReplyError; this detects situations where (for example), the C*Logix
+        responds to a Multiple Service Packet request with a general 0x1E error status to the entire
+        Multiple Service Packet request, *not* individual responses; this mismatch cannot be
+        determined by the collect layer.  Either way, and if the caller stops early, any replies
+        still outstanding will be dropped when they arrive, so the session remains usable.
 
         """
-        for (idx,req_ctx,dsc,op,req),col in zip(issued, self.collect( timeout=timeout )): # must be "lazy" zip!
-            assert col, \
-                "Request: %5d (Context: %10r/%10r) No Reply;\nop: %s\nrequest: %s\ncollected: %r via %r" % (
-                    idx, req_ctx, None, parser.enip_format( op ), parser.enip_format( req ), col, self )
-            (rpy_ctx,rpy,sts,val) = col
-            assert rpy_ctx == req_ctx and rpy.service == req.service | 0x80, \
-                "Request: %5d (Context: %10r/%10r) Mismatched;\nop: %s\nrequest: %s\nreply: %s" % (
-                    idx, req_ctx, rpy_ctx, parser.enip_format( op ), parser.enip_format( req ), parser.enip_format( rpy ))
-            yield idx,dsc,req,rpy,sts,val
+        collected		= self.collect( timeout=timeout )
+        early			= {}	# reply_key --> [(<context>,<reply>,<status>,<value>), ...]
+        try:
+            for idx,req_ctx,dsc,op,req in issued:
+                while not early.get( req_ctx ):
+                    col		= next( collected, None )
+                    if col is None:
+                        raise NoReplyError(
+                            "Request: %5d (Context: %10r) No Reply within %s;\nop: %s\nrequest: %s\nvia %r" % (
+                                idx, req_ctx, "%ss" % timeout if timeout is not None else "session",
+                                parser.enip_format( op ), parser.enip_format( req ), self ))
+                    rpy_ctx	= col[0]
+                    if self.outstanding.get( rpy_ctx, 0 ) <= len( early.get( rpy_ctx, () )):
+                        log.warning( "Dropping a reply to no request in flight (Context: %10r), eg. one that"
+                                     " timed out: %s", rpy_ctx, parser.enip_format( col[1] ))
+                        continue
+                    early.setdefault( rpy_ctx, [] ).append( col )
+                (rpy_ctx,rpy,sts,val) = early[req_ctx].pop( 0 )
+                self.outstanding[req_ctx] -= 1
+                if not self.outstanding[req_ctx]:
+                    del self.outstanding[req_ctx]
+                if rpy.service != req.service | 0x80:
+                    raise ReplyError(
+                        "Request: %5d (Context: %10r/%10r) Mismatched;\nop: %s\nrequest: %s\nreply: %s" % (
+                            idx, req_ctx, rpy_ctx, parser.enip_format( op ), parser.enip_format( req ),
+                            parser.enip_format( rpy )))
+                yield idx,dsc,req,rpy,sts,val
+        finally:
+            # Any requests still outstanding are abandoned; drop their replies when they arrive
+            self.outstanding.clear()
+            collected.close()
 
     # 
     # synchronous
@@ -2056,10 +2127,6 @@ class explicit( connector ):
                 self.io = None
             super( explicit, self ).close()
 
-    def index_to_sender_context( self, _index ):
-        """Disappointingly, C*Logix PLCs do *not* respond with the supplied Sender Context..."""
-        return b''
-
     def connected_send( self, request,
                         connection=None, sequence=None, **kwds ):
         """If connection and/or sequence not supplied default to the established Forward Open
@@ -2075,6 +2142,9 @@ class explicit( connector ):
             sequence		= self.seqs.get( connection, -1 ) + 1 # 0, 1, ...
             sequence	       %= 2**16
             self.seqs[connection] = sequence
+        # Disappointingly, C*Logix PLCs do *not* respond with the supplied Sender Context; send none
+        # (its reply is paired with its request by the sequence count; see reply_key).
+        kwds['sender_context']	= b''
         return super( explicit, self ).connected_send(
             request, connection=connection, sequence=sequence, **kwds )
 
