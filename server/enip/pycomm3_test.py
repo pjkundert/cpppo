@@ -31,7 +31,7 @@ import logging
 
 import pytest
 
-from . import client
+from . import client, logix
 from .device_test import simulator
 
 has_pycomm3			= False
@@ -179,14 +179,33 @@ def test_pycomm3_writes_a_large_string_array_in_fragments():
             assert plc.read( 'Names{60}' ).value == names
 
 
-@pytest.mark.xfail( strict=True, reason="A Write Tag Fragmented of an atomic type must be whole elements" )
-def test_pycomm3_writes_a_large_dint_array_in_fragments():
-    """pycomm3 writes and reads a 2,000-element DINT array (8,000 bytes) by Write and Read Tag
-    Fragmented, cut at its connection size, so the fragments begin and end within elements.  The
-    simulator can't yet parse a fragment ending within an element ("no progress"), and drops the
-    connection."""
-    values			= [ i * 1000 + 7 for i in range( 2000 ) ]
-    with simulator( "Big=DINT[2000]" ) as address:
-        with pycomm3.LogixDriver( '%s:%d' % address ) as plc:
-            assert plc.write( ( 'Big{2000}', values ) )
-            assert plc.read( 'Big{2000}' ).value == values
+@pytest.mark.parametrize( "kind,size,values", [
+    ( "INT",	2, [ i * 37 - 9000 for i in range( 700 ) ] ),
+    ( "DINT",	4, [ i * 123457 - 30000000 for i in range( 700 ) ] ),
+    ( "LINT",	8, [ i * 12345678901 - 3000000000000 for i in range( 700 ) ] ),
+    ( "REAL",	4, [ i * 1.5 - 300 for i in range( 700 ) ] ),
+] )
+def test_pycomm3_writes_large_arrays_in_fragments_within_elements( kind, size, values, monkeypatch ):
+    """pycomm3 cuts a large write at its connection size, with no regard to the elements: with an
+    odd connection size, its Write Tag Fragmented requests begin and end within elements.  The
+    simulator records the offset and length of each fragment it receives: some must begin within
+    an element, and together they must be the whole write."""
+    fragments			= []
+    write_elements		= logix.Logix.write_elements
+    def recording( self, attribute, data, context ):
+        if data.service == self.WR_FRG_RPY:
+            fragments.append( ( data[context].offset, len( self.write_frag_data( data, context ))))
+        return write_elements( self, attribute, data, context )
+    monkeypatch.setattr( logix.Logix, 'write_elements', recording )
+
+    tag				= 'Big{%d}' % len( values )
+    with simulator( "Big=%s[%d]" % ( kind, len( values ))) as address:
+        plc			= pycomm3.LogixDriver( '%s:%d' % address )
+        plc._cfg['connection_size'] = 501	# Odd: each fragment is part of an element longer
+        with plc:
+            assert plc.write( ( tag, values ))
+            assert plc.read( tag ).value == values
+    assert len( fragments ) > 1
+    assert any( offset % size for offset,_ in fragments ), \
+        "No fragment began within an element: %r" % ( fragments, )
+    assert sum( length for _,length in fragments ) == len( values ) * size
