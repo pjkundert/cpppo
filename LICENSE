@@ -7,7 +7,10 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LicenseRef-Cpppo-Commercial
 
 Cpppo is distributed under the GNU General Public License, version 3 or (at your
 option) any later version, and is also available under commercial licenses
-negotiated directly with Dominion Research & Development Corp.  If you obtained
+negotiated directly with Dominion Research & Development Corp.  The commercial
+licenses also cover the example applications that Dominion Research &
+Development Corp. publishes for Cpppo, eg. its EtherNet/IP Adapter templates,
+which are distributed under the same terms.  If you obtained
 Cpppo under the GPL, then the GPL applies to all Cpppo modules used on your
 system as well, except as defined below.  The GPL (version 3) is included in
 this source tree in the file COPYING.

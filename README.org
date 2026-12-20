@@ -83,7 +83,8 @@
 
    If you distribute a product that includes Cpppo and need to keep your own
    source code private, a commercial license is available from Dominion Research
-   & Development Corp.; see [[https://dominionrnd.com/products/6-cpppo-enip-api/][Cpppo EtherNet/IP CIP for Python]].
+   & Development Corp.; it also covers the example applications published for
+   Cpppo, such as its EtherNet/IP Adapter templates.  See [[https://dominionrnd.com/products/6-cpppo-enip-api/][Cpppo EtherNet/IP CIP for Python]].
 
 * Protocols
 
