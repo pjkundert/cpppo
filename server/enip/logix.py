@@ -128,6 +128,28 @@ class Unknown_Object( Object ):
             self.attribute['12']= Attribute( 'Unknown 12', 		UINT,  default=0x000a )
 
 
+class Program_Name( Object ):
+    """The name of the Controller's project: Class 0x64, Instance 1, whose only Attribute is that
+    name, a STRING.  Rockwell documents reading it with Get Attributes All (KB 23341); pycomm3's
+    LogixDriver does so as it opens.  Configure it as "Program Name = <name>" in a [Program_Name]
+    section; the default is cpppo.
+
+        Request:  01                    Get Attributes All
+                  02 20 64 24 01        Path: 2 words; Class 0x64, Instance 1
+        Reply:    81 00 00 00           Get Attributes All (Reply), Success
+                  05 00 63 70 70 70 6F 00
+                                        STRING: 5 octets, "cpppo", and a pad octet
+    """
+    class_id			= 0x64
+
+    def __init__( self, name=None, **kwds ):
+        super( Program_Name, self ).__init__( name=name, **kwds )
+        if self.instance_id == 0:
+            return
+        self.attribute['1']	= Attribute( 'Program Name', STRING,
+                                             default=self.config_str( 'Program Name', 'cpppo' ))
+
+
 class Logix( Message_Router ):
     """A Logix Controller implementation of the CIP Message Router (Class 0x02, Instance 1).  This
     object is targeted by the Connection Manager, to parse and process incoming requests.  
@@ -891,8 +913,9 @@ def setup( **kwds ):
     None), returning UCMM.  First one in initialize, and don't let anyone else proceed 'til
     complete.  The UCMM isn't really an addressable CIP Object, so we just have to return it.
 
-    If an {identity,message_router,connection_manager,UCMM}_class keyword has been supplied, use it;
-    otherwise, use the default Identity (of a *Logix PLC).
+    Each Object's class may be supplied by keyword: {identity,message_router,connection_manager,
+    tcpip,symbol,template,program_name,UCMM}_class, or logical_segments; None creates no such
+    Object.  Otherwise, use the default (of a *Logix PLC).
 
     If a tags dict (or dotdict) is supplied, its key: { 'attribute': <Attribute>, 'error': <int> }
     items are used to initialize the given Tag names.
@@ -937,6 +960,11 @@ def setup( **kwds ):
             templates		= kwds.get( 'template_class',		taglist.Template )
             if templates:
                 templates( instance_id=0 )	# Class 0x6C, Instance 0 -- Template (their structures)
+
+        if not lookup( 0x64, 1 ):
+            program		= kwds.get( 'program_name_class',	Program_Name )
+            if program:
+                program( instance_id=1 )	# Class 0x64, Instance 1 -- the project's name
 
         if not setup.ucmm:
             setup.ucmm		= kwds.get( 'UCMM_class', 		ucmm.UCMM )()
