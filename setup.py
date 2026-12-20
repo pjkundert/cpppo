@@ -70,36 +70,96 @@ package_dir			= {
 }
 
 long_description		= """\
-Cpppo is used to create event-driven state machines which consume a stream
-of input and generate a series of state changes, or an indication that no
-progress is possible due to (for example) exhaustion of input symbols.
+# Cpppo: EtherNet/IP CIP for Python
 
-This is useful for creating parsers for complex grammars describing
-languages, including binary computer protocols.
+Cpppo speaks EtherNet/IP CIP, the protocol of Allen-Bradley ControlLogix and
+CompactLogix controllers and many other industrial devices, in pure Python.
+Use it as a PLC client, as a Logix controller simulator, or as the
+EtherNet/IP interface of your own device.
 
-An example included with cpppo is an implementation of a subset of the
-EtherNet/IP CIP language used by some industrial control equipment, such as
-Rockwell's ControlLogix Controllers.  The cpppo.server.enip package can be used
-to create Python programs which can parse requests in this protocol (eg. as a
-server, to implement something like a simulated Controller) or originate
-requests in this protocol (eg. as a client, sending commands to a Controller).
+- **Read and write Logix tags** by name, and Get or Set Attributes of any CIP
+  object, from Python or the command line, using unconnected or Class 3
+  connected messaging; pipeline many requests over one connection.
+- **Simulate a ControlLogix controller** to test HMI, SCADA and client code
+  without hardware: atomic and array tags, structures (UDTs) and their
+  members, Logix STRINGs, Read/Write Tag [Fragmented], and the tag list that
+  clients such as pylogix upload.
+- **Build an EtherNet/IP Adapter** for a machine or instrument: cyclic Class 1
+  (implicit) Input Only I/O, Class 3 explicit commands, and a generated EDS
+  file.  Cpppo's Scanner and Adapter are tested against the independent
+  OpENer and EIPScanner implementations.
+- **Poll and simulate Modbus/TCP and RTU** devices.
 
-In addition, the ability to read, write and poll remote PLCs of
-various types including Modbus/TCP is provided.
+## Quick start
+
+    python3 -m pip install cpppo
+
+Serve two Logix tags; then, in another terminal, write and read them:
+
+    enip_server --address 127.0.0.1:44818 'scada=DINT[1000]' real=REAL
+    enip_client --print -a 127.0.0.1 'scada[0-2]=(DINT)0,99,0' 'real=(REAL)1.25'
+    enip_client --print -a 127.0.0.1 'scada[0-2]' real
+
+Or from Python:
+
+    from contextlib import closing
+    from cpppo.server.enip import client
+
+    with closing( client.explicit( '127.0.0.1', timeout=2 )) as connection:
+        with connection:
+            failures, values = connection.process(
+                client.parse_operations( ['scada[0-2]', 'real'] ), timeout=2 )
+    print( failures, values )   # 0 [[0, 99, 0], [1.25]]
+
+Cpppo supports Python 3.11 to 3.14; its EtherNet/IP parser and simulators
+also run on Python 2.7.  The [README](https://github.com/pjkundert/cpppo#readme)
+covers the API, the command-line tools, Class 1 I/O and EDS generation.
+
+## License
+
+Cpppo is free software, under the GNU General Public License version 3 or
+later.  If you distribute a product that includes Cpppo and need to keep
+your own source code private, a commercial license is available from
+[Dominion Research & Development Corp.](https://dominionrnd.com/products/6-cpppo-enip-api/)
+
+Cpppo is not affiliated with or endorsed by Rockwell Automation or ODVA.
+Allen-Bradley, ControlLogix and CompactLogix are trademarks of Rockwell
+Automation, Inc.; EtherNet/IP and CIP are trademarks of ODVA, Inc.
 """
 
 classifiers			= [
-    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
-    "License :: Other/Proprietary License",
-    "Programming Language :: Python :: 2",
-    "Programming Language :: Python :: 3",
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
+    "Intended Audience :: Manufacturing",
     "Environment :: Console",
     "Environment :: Web Environment",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 2",
+    "Programming Language :: Python :: 2.7",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Interface Engine/Protocol Translator",
-    "Topic :: Text Processing :: Filters"
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Software Development :: Testing :: Mocking",
+    "Topic :: System :: Hardware",
+    "Topic :: System :: Networking",
 ]
+
+keywords			= [
+    "EtherNet/IP", "EtherNetIP", "ENIP", "CIP", "Logix", "ControlLogix",
+    "CompactLogix", "Allen-Bradley", "Rockwell", "PLC", "simulator", "SCADA",
+    "HMI", "industrial automation", "Modbus", "protocol parser", "cpppo",
+]
+
+project_urls			= {
+    "Documentation":		"https://github.com/pjkundert/cpppo#readme",
+    "Source":			"https://github.com/pjkundert/cpppo",
+    "Issues":			"https://github.com/pjkundert/cpppo/issues",
+    "Commercial License":	"https://dominionrnd.com/products/6-cpppo-enip-api/",
+}
 
 setup(
     name			= "cpppo",
@@ -114,10 +174,13 @@ setup(
     entry_points		= entry_points,
     author			= "Perry Kundert",
     author_email		= "perry@hardconsulting.com",
-    description			= "Cpppo is a Communication Protocol Python Parser and Originator",
+    description			= "EtherNet/IP CIP client, Logix PLC simulator and I/O adapter for Allen-Bradley (Rockwell) controllers",
     long_description		= long_description,
-    license			= "Dual License; GPLv3 and Proprietary",
-    keywords			= "cpppo protocol parser DFA EtherNet/IP CIP",
+    long_description_content_type = "text/markdown",
+    license_expression		= "GPL-3.0-or-later OR LicenseRef-Cpppo-Commercial",
+    license_files		= [ "LICENSE", "COPYING" ],
+    keywords			= keywords,
     url				= "https://github.com/pjkundert/cpppo",
+    project_urls		= project_urls,
     classifiers			= classifiers,
 )

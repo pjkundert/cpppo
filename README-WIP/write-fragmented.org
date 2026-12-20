@@ -97,6 +97,9 @@ fragment may begin and end mid-element. Line numbers are as of =feature-logix-ta
 ** DONE =make nix-grid= at =fa8e4bd= (2026-12-19): all pass (py27 151, py311-py314 157);
    =make TARGET=py313 nix-test-readme= passes (7 examples)
 ** DONE Our PR #131; GitHub CI passed at =74ad13a= (all six jobs); merged with =--no-ff= (2026-12-19)
-** TODO Then: merge master into =feature-logix-program-name=, drop the =xfail=, add a pycomm3 test
-   that records the fragments the simulator receives and asserts some begin within an element
-** TODO Then: prepare 5.9.0 (=release/v5.9.0=); ask before pushing the tag (it publishes to PyPI)
+** DONE Merged master into =feature-logix-program-name= (=61baca9=), and replaced the =xfail= with
+   =test_pycomm3_writes_large_arrays_in_fragments_within_elements= (=9952f51=): INT, DINT, LINT and
+   REAL; with a 501-byte connection size, pycomm3 sends 483-byte fragments (eg. DINT[700]: offsets
+   0, 483, 966, 1449, 1932, 2415), which the simulator records. That branch stays unpublished until
+   #123's copyright assignment.
+** DONE Then: prepare 5.9.0; see README-WIP.org

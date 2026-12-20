@@ -1,11 +1,23 @@
-Cpppo is distributed under the GNU General Public License version 3 and is also
-available under alternative licenses negotiated directly with Dominion Research
-& Development Corp.  If you obtained Cpppo under the GPL, then the GPL applies
-to all Cpppo modules used on your system as well, except as defined below. The
-GPL (version 3) is included in this source tree in the file COPYING.
+Cpppo -- Communication Protocol Python Parser and Originator
 
-Hard Consulting Corporation holds copyright and/or sufficient licenses to all
-components of the Cpppo package, and therefore can grant, at its sole
+Copyright (c) 2013-2026 Hard Consulting Corporation and Dominion Research &
+Development Corp.
+
+SPDX-License-Identifier: GPL-3.0-or-later OR LicenseRef-Cpppo-Commercial
+
+Cpppo is distributed under the GNU General Public License, version 3 or (at your
+option) any later version, and is also available under commercial licenses
+negotiated directly with Dominion Research & Development Corp.  The commercial
+licenses also cover the example applications that Dominion Research &
+Development Corp. publishes for Cpppo, eg. its EtherNet/IP Adapter templates,
+which are distributed under the same terms.  If you obtained
+Cpppo under the GPL, then the GPL applies to all Cpppo modules used on your
+system as well, except as defined below.  The GPL (version 3) is included in
+this source tree in the file COPYING.
+
+Hard Consulting Corporation and Dominion Research & Development Corp. hold
+copyright and/or sufficient licenses to all components of the Cpppo package,
+and therefore can grant, at their sole
 discretion, the ability for companies, individuals, or organizations to create
 proprietary or Open Source (even if not GPL) modules which may use at runtime
 the portions of Cpppo which fall under our copyright/license umbrella, or
@@ -24,6 +36,10 @@ GPL.  However, should any court or other judiciary body find that these
 protocols do fall under the terms of the GPL, then we hereby grant you a license
 to use these protocols in combination with Cpppo in external applications
 licensed under any license you wish.
+
+Contributions to Cpppo are accepted with an assignment of their copyright to
+Hard Consulting Corporation or Dominion Research & Development Corp., so that
+Cpppo can continue to be offered under both the GPL and commercial licenses.
 
 If you have any questions regarding our licensing policy, please contact us:
 

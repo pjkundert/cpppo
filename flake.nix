@@ -27,6 +27,18 @@
           };
           py3Shell = python: pythonShell python "python3" [];
           py2 = pkgs.python27.withPackages (ps: [ ps.pip ps.setuptools ]);
+
+          # README.org -> README.txt and README.pdf (make nix-docs): batch Emacs and LaTeX.
+          texEnv = pkgs.texlive.combine {
+            inherit (pkgs.texlive) scheme-medium wrapfig capt-of ulem amsmath hyperref;
+          };
+          docsShell = pkgs.mkShell {
+            packages = (with pkgs; [ bash cacert gnumake emacs-nox ]) ++ [ texEnv ];
+            shellHook = ''
+              printf 'cpppo docs: %s, Org %s\n' "$( emacs --version | head -1 )" \
+                "$( emacs --batch --eval '(progn (require (quote org)) (princ org-version))' 2>/dev/null )"
+            '';
+          };
         in {
           default = py3Shell pkgs.python313;
           py314 = py3Shell pkgs.python314;
@@ -35,6 +47,7 @@
           py311 = py3Shell pkgs.python311;
           py27 = pythonShell py2 "python2" [];
           interop = pythonShell pkgs.python313 "python3" (with pkgs; [ stdenv.cc cmake pkg-config ]);
+          docs = docsShell;
         });
     };
 }

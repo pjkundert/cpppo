@@ -1,5 +1,5 @@
-# Copyright (c) 2026 Perry Kundert.  All rights reserved.
-# SPDX-License-Identifier: LicenseRef-AllRightsReserved
+# Copyright (c) 2013-2026 Hard Consulting Corporation and Dominion Research & Development Corp.
+# SPDX-License-Identifier: GPL-3.0-or-later OR LicenseRef-Cpppo-Commercial
 #+TITLE: Cpppo: Communications Protocol Python Parser and Originator
 #+SUBTITLE: EtherNet/IP CIP Scanner and Adapter Module
 #+AUTHOR: Perry Kundert
@@ -62,7 +62,7 @@
     : make TARGET=py27 nix-test
     : make nix-venv
 
-    The default is CPython 3.13. See [[file:CLAUDE.md][the development guide]] for
+    The default is CPython 3.13. See [[file:AGENTS.md][the development guide]] for
     test selection, serial ports, and packaging commands.
 
     The core parser and EtherNet/IP suite support the CPython 2.7 workflow.
@@ -70,6 +70,21 @@
     PyModbus 3.8, including the current Modbus/TCP and RTU tools, requires
     Python 3.9 or newer. Greenery's Unicode regular expression support
     requires Python 3.
+
+** Licensing
+
+   Cpppo is free software: you may use, modify and distribute it under the GNU
+   General Public License, version 3 or (at your option) any later version; see
+   =LICENSE= and =COPYING=.  The GPL's conditions apply when you distribute Cpppo,
+   or software that includes it: that software must also be licensed under the
+   GPL, with its source code.  Using Cpppo within your organization, or
+   communicating with a Cpppo server (eg. testing an HMI against its Logix
+   simulator), does not require this.
+
+   If you distribute a product that includes Cpppo and need to keep your own
+   source code private, a commercial license is available from Dominion Research
+   & Development Corp.; it also covers the example applications published for
+   Cpppo, such as its EtherNet/IP Adapter templates.  See [[https://dominionrnd.com/products/6-cpppo-enip-api/][Cpppo EtherNet/IP CIP for Python]].
 
 * Protocols
 
@@ -826,7 +841,7 @@
 
      =PrinterFlags= and =PaperLevel= are writable simulation inputs. The
      status assembly reports those values and the =SubmitJob= number.
-     See [[file:CLAUDE.md][the development guide]] for the OpENer and EIPScanner
+     See [[file:AGENTS.md][the development guide]] for the OpENer and EIPScanner
      interoperability tests.
 
 *** Generate an Electronic Data Sheet

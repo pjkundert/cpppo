@@ -14,6 +14,7 @@ Table of Contents
 .. 1. Installing
 ..... 1. Installing from source
 ..... 2. Development and testing
+.. 2. Licensing
 2. Protocols
 .. 1. EtherNet/IP CIP Controller Communications Simulator/Client
 ..... 1. EtherNet/IP Controller Communications Simulator
@@ -127,7 +128,30 @@ Table of Contents
   requires Python 3.
 
 
-[the development guide] <file:CLAUDE.md>
+[the development guide] <file:AGENTS.md>
+
+
+1.2 Licensing
+─────────────
+
+  Cpppo is free software: you may use, modify and distribute it under
+  the GNU General Public License, version 3 or (at your option) any
+  later version; see `LICENSE' and `COPYING'.  The GPL's conditions
+  apply when you distribute Cpppo, or software that includes it: that
+  software must also be licensed under the GPL, with its source code.
+  Using Cpppo within your organization, or communicating with a Cpppo
+  server (eg. testing an HMI against its Logix simulator), does not
+  require this.
+
+  If you distribute a product that includes Cpppo and need to keep your
+  own source code private, a commercial license is available from
+  Dominion Research & Development Corp.; it also covers the example
+  applications published for Cpppo, such as its EtherNet/IP Adapter
+  templates.  See [Cpppo EtherNet/IP CIP for Python].
+
+
+[Cpppo EtherNet/IP CIP for Python]
+<https://dominionrnd.com/products/6-cpppo-enip-api/>
 
 
 2 Protocols
@@ -284,9 +308,27 @@ Table of Contents
   └────
 
 
+  A Tag may name a member of an element of an array of structures, by
+  its Logix name; a client reads it by that name.  Clients such as
+  pylogix first read element 0's member to learn its type, so also
+  declare that one:
+  ┌────
+  │ Line.Station[0].Status.State=INT Line.Station[1].Status.State=INT
+  └────
+
+
   The available types are SINT (8-bit), INT (16-bit), DINT (32-bit)
   integer, and REAL (32-bit float).  BOOL (8-bit, bit #0), SSTRING and
-  STRING are also supported.
+  STRING are also supported.  SSTRING and STRING are the CIP string
+  types; LOGIX_STRING is the STRING structure a Logix Controller serves
+  (a DINT LEN and 82 characters), which clients such as pylogix read as
+  text.
+
+  The simulator also answers a Logix tag list request (eg. pylogix's
+  `GetTagList'), from the Tags it serves: each Tag, program and
+  structure its name implies, eg. `Program:Cell_1.Shift.Total=DINT'
+  lists the program `Program:Cell_1', holding a structure `Shift' with a
+  DINT member `Total'.  See `cpppo/server/enip/taglist.py'.
 
 
 2.1.2 EtherNet/IP Controller Object Configuration
@@ -1006,7 +1048,7 @@ Table of Contents
   tests.
 
 
-  [the development guide] <file:CLAUDE.md>
+  [the development guide] <file:AGENTS.md>
 
 
 2.1.6 Generate an Electronic Data Sheet
@@ -1397,7 +1439,7 @@ Table of Contents
    Keyword     Description                                                   
   ───────────────────────────────────────────────────────────────────────────
    operations  A sequence of operations                                      
-   index       The starting index used for "sender_context"                  
+   index       The starting index of the requests (default: 0)               
    fragment    If True, forces use of Fragmented read/write                  
    multiple    If >0, uses Multiple Service Packets of up to this many bytes 
    timeout     A timeout, in seconds.                                        
@@ -1427,12 +1469,20 @@ Table of Contents
   sequence, as replies are received.  If `.pipeline=/'.operate= is used,
   there may be up to `depth' requests in-flight as replies are yielded;
   if `.synchronous', then each reply is yielded before the next request
-  is issued.  The 6-tuples yielded are comprised of these items:
+  is issued.  Each reply is paired with its request by its sender
+  context (unique on the session), or on a Class 3 connection by its
+  sequence count, so a device may answer the requests in flight in any
+  order; the replies are yielded in request order.  If a request's reply
+  doesn't arrive within the `timeout', `client.NoReplyError' is raised;
+  the session remains usable, and the reply is dropped if it arrives
+  later.  If the device doesn't return the sender context (or sequence
+  count), its replies are paired in order.  The 6-tuples yielded are
+  comprised of these items:
 
   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
    Item     Description                                                 
   ──────────────────────────────────────────────────────────────────────
-   0 - idx  The index of the operation, sent as the "sender_context"    
+   0 - idx  The index of the request carrying the operation             
    1 - dsc  A description of the operation                              
    2 - req  The request                                                 
    3 - rpy  The reply                                                   
@@ -1808,12 +1858,10 @@ Table of Contents
      │ variable, = [123]
      └────
   3. Upon the first error accessing and/or transforming a value from the
-     remote device, the Python generator will raise an exception.
-     Whereever in your code that you "reify" the generator's values
-     (access them and assign them to local variables), you must trap any
-     Exception and notify the `get_attribute.proxy' by invoking
-     `.close_gateway'.  This prepares the `get_attribute.proxy' to
-     re-open the connection for a future attempt to access the device.
+     remote device, the Python generator will raise an exception, and
+     the `get_attribute.proxy' closes its gateway, so it re-opens the
+     connection for a future attempt to access the device.  Invoking
+     `.close_gateway' yourself (as above) does no harm.
 
   A successful `.read' (with no timeouts, no I/O errors) can return
   None, instead of valid data, if the CIP device reports an error status

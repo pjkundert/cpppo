@@ -174,7 +174,13 @@ class TYPE( octets_struct ):
     def produce( cls, value ):
         return struct.pack( cls.struct_format, value )
 
-class BOOL( TYPE ):
+class USINT( TYPE ):
+    """An EtherNet/IP USINT; 8-bit unsigned integer"""
+    tag_type			= 0x00c6
+    struct_format		= 'B'
+    struct_calcsize		= struct.calcsize( struct_format )
+
+class BOOL( USINT ):
     """An EtherNet/IP BOOL; 8-bit boolean
 
     Surprisingly, the struct '?' format does *not* work as you might expect.  the value b'\x00'
@@ -182,11 +188,10 @@ class BOOL( TYPE ):
     may or may not result in True, depending on the version of Python being used!  Python 2.7/3.9
     return False for eg. b'\x02', while Pypy 3.6.9 return True.
 
-    Therefore, we will convert octets to unsigned integer via 'B', and then post-process to bool.
+    Therefore, we will convert octets to unsigned integer via USINT's 'B', and then post-process to
+    bool.
     """
-    tag_type                    = 0x00c1 # 193
-    struct_format               = 'B' # do not use '?'!
-    struct_calcsize             = struct.calcsize( struct_format )
+    tag_type                    = 0x00c1 # 193; encoded as a USINT (do not use '?'!)
 
     def terminate( self, exception, machine=None, path=None, data=None ):
         super( BOOL, self ).terminate( exception=exception, machine=machine, path=path, data=data )
@@ -203,12 +208,6 @@ class BOOL( TYPE ):
         """Historically, a 0xFF has been used to represent an EtherNet/IP CIP BOOL Truthy value."""
         encoding		= super( BOOL, cls ).produce( value )
         return encoding if encoding == b'\x00' else b'\xff'
-
-class USINT( TYPE ):
-    """An EtherNet/IP USINT; 8-bit unsigned integer"""
-    tag_type			= 0x00c6
-    struct_format		= 'B'
-    struct_calcsize		= struct.calcsize( struct_format )
 
 class SINT( TYPE ):
     """An EtherNet/IP SINT; 8-bit signed integer"""
@@ -2037,22 +2036,9 @@ class typed_data( dfa ):
     If a STRUCT is indicated by tag_type, then a structure_tag is required.  If not supplied as a
     numeric or string, it will be parsed into .structure_tag.
     """
-    TYPES_SUPPORTED		= {
-        BOOL.tag_type:  	BOOL,
-        SINT.tag_type:		SINT,
-        USINT.tag_type:		USINT,
-        INT.tag_type:		INT,
-        UINT.tag_type:		UINT,
-        DINT.tag_type:		DINT,
-        UDINT.tag_type:		UDINT,
-        LINT.tag_type:		LINT,
-        ULINT.tag_type:		ULINT,
-        REAL.tag_type:		REAL,
-        LREAL.tag_type:		LREAL,
-        SSTRING.tag_type:	SSTRING,
-        STRING.tag_type:	STRING,
-        STRUCT.tag_type:	STRUCT,
-    }
+    ATOMIC_TYPES		= ( BOOL, SINT, USINT, INT, UINT, DINT, UDINT, LINT, ULINT, REAL, LREAL )
+    TYPES_SUPPORTED		= dict( ( kind.tag_type, kind )
+                                        for kind in ATOMIC_TYPES + ( SSTRING, STRING, STRUCT ))
 
     def __init__( self, name=None, tag_type=None, structure_tag=None, **kwds ):
         name 			= name or kwds.setdefault( 'context', self.__class__.__name__ )
@@ -2064,81 +2050,16 @@ class typed_data( dfa ):
 
         slct			= octets_noop(	'sel_type' )
         
-        i_8d			= octets_noop(	'end_8bit',
+        def elements( kind ):
+            """A terminal state, after parsing an element of the atomic kind onto the .data list."""
+            done		= octets_noop(	'end_'+kind.__name__,
                                                 terminal=True )
-        i_8d[True]	= i_8p	= SINT()
-        i_8p[None]		= move_if( 	'mov_8bit',	source='.SINT', 
+            done[True]	= each	= kind()
+            each[None]		= move_if( 	'mov_'+kind.__name__, source='.'+kind.__name__,
                                            destination='.data',	initializer=lambda **kwds: [],
-                                                state=i_8d )
+                                                state=done )
+            return done
 
-        u_8d			= octets_noop(	'end_8bitu',
-                                                terminal=True )
-        u_8d[True]	= u_8p	= USINT()
-        u_8p[None]		= move_if( 	'mov_8bitu',	source='.USINT', 
-                                           destination='.data',	initializer=lambda **kwds: [],
-                                                state=u_8d )
-
-        u_1d			= octets_noop(	'end_1bitu',
-                                                terminal=True )
-        u_1d[True]	= u_1p	= BOOL()
-        u_1p[None]		= move_if( 	'mov_1bitu',	source='.BOOL',
-                                           destination='.data',	initializer=lambda **kwds: [],
-                                                state=u_1d )
-
-        i16d			= octets_noop(	'end16bit',
-                                                terminal=True )
-        i16d[True]	= i16p	= INT()
-        i16p[None]		= move_if( 	'mov16bit',	source='.INT', 
-                                           destination='.data',	initializer=lambda **kwds: [],
-                                                state=i16d )
-
-        u16d			= octets_noop(	'end16bitu',
-                                                terminal=True )
-        u16d[True]	= u16p	= UINT()
-        u16p[None]		= move_if( 	'mov16bitu',	source='.UINT', 
-                                           destination='.data',	initializer=lambda **kwds: [],
-                                                state=u16d )
-
-        i32d			= octets_noop(	'end32bit',
-                                                terminal=True )
-        i32d[True]	= i32p	= DINT()
-        i32p[None]		= move_if( 	'mov32bit',	source='.DINT', 
-                                           destination='.data',	initializer=lambda **kwds: [],
-                                                state=i32d )
-
-        u32d			= octets_noop(	'end32bitu',
-                                                terminal=True )
-        u32d[True]	= u32p	= UDINT()
-        u32p[None]		= move_if( 	'mov32bitu',	source='.UDINT', 
-                                           destination='.data',	initializer=lambda **kwds: [],
-                                                state=u32d )
-
-        i64d			= octets_noop(	'end64bit',
-                                                terminal=True )
-        i64d[True]	= i64p	= LINT()
-        i64p[None]		= move_if( 	'mov64bit',	source='.LINT',
-                                           destination='.data',	initializer=lambda **kwds: [],
-                                                state=i64d )
-
-        u64d			= octets_noop(	'end64bitu',
-                                                terminal=True )
-        u64d[True]	= u64p	= ULINT()
-        u64p[None]		= move_if( 	'mov64bitu',	source='.ULINT',
-                                           destination='.data',	initializer=lambda **kwds: [],
-                                                state=u64d )
-
-        fltd			= octets_noop(	'endfloat',
-                                                terminal=True )
-        fltd[True]	= fltp	= REAL()
-        fltp[None]		= move_if( 	'movfloat',	source='.REAL', 
-                                           destination='.data',	initializer=lambda **kwds: [],
-                                                state=fltd )
-        dltd			= octets_noop(	'enddouble',
-                                                terminal=True )
-        dltd[True]	= dltp	= LREAL()
-        dltp[None]		= move_if( 	'movdouble',	source='.LREAL',
-                                           destination='.data',	initializer=lambda **kwds: [],
-                                                state=dltd )
         # Since a parsed "[S]STRING": { "string": "abc", "length": 3 } is multiple layers deep, and we
         # want to completely eliminate the target container in preparation for the next loop, we'll
         # need to move it up one layer, and then into the final target.
@@ -2180,49 +2101,20 @@ class typed_data( dfa ):
         strt[None]		= move_if( 	'mov_struct',	source='.STRUCT',
                                                 destination='.data' )
 
-        slct[None]		= decide(	'BOOL',	state=u_1d,
-            predicate=lambda path=None, data=None, **kwds: \
-                BOOL.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
-        slct[None]		= decide(	'SINT',	state=i_8d,
-            predicate=lambda path=None, data=None, **kwds: \
-                SINT.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
-        slct[None]		= decide(	'USINT',state=u_8d,
-            predicate=lambda path=None, data=None, **kwds: \
-                USINT.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
-        slct[None]		= decide(	'INT',	state=i16d,
-            predicate=lambda path=None, data=None, **kwds: \
-                INT.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
-        slct[None]		= decide(	'UINT',	state=u16d,
-            predicate=lambda path=None, data=None, **kwds: \
-                UINT.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
+        def is_type( kind ):
+            """Decide whether the data is of the kind, by the tag_type (or the tag_type found in data)"""
+            return lambda path=None, data=None, **kwds: \
+                kind.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type )
 
-        slct[None]		= decide(	'DINT',	state=i32d,
-            predicate=lambda path=None, data=None, **kwds: \
-                DINT.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
-        slct[None]		= decide(	'UDINT',state=u32d,
-            predicate=lambda path=None, data=None, **kwds: \
-                UDINT.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
-        slct[None]		= decide(	'LINT',	state=i64d,
-            predicate=lambda path=None, data=None, **kwds: \
-                LINT.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
-        slct[None]		= decide(	'ULINT',state=u64d,
-            predicate=lambda path=None, data=None, **kwds: \
-                ULINT.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
-        slct[None]		= decide(	'REAL',	state=fltd,
-            predicate=lambda path=None, data=None, **kwds: \
-                REAL.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
-        slct[None]		= decide(	'LREAL', state=dltd,
-            predicate=lambda path=None, data=None, **kwds: \
-                LREAL.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
+        for kind in self.ATOMIC_TYPES:
+            slct[None]		= decide(	kind.__name__, state=elements( kind ),
+                                                predicate=is_type( kind ))
         slct[None]		= decide(	'SSTRING', state=sstd,
-            predicate=lambda path=None, data=None, **kwds: \
-                SSTRING.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
+                                                predicate=is_type( SSTRING ))
         slct[None]		= decide(	'STRING', state=sttd,
-            predicate=lambda path=None, data=None, **kwds: \
-                STRING.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
+                                                predicate=is_type( STRING ))
         slct[None]		= decide(	'STRUCT', state=strt,
-            predicate=lambda path=None, data=None, **kwds: \
-                STRUCT.tag_type == ( data[path+tag_type] if isinstance( tag_type, type_str_base ) else tag_type ))
+                                                predicate=is_type( STRUCT ))
 
         super( typed_data, self ).__init__( name=name, initial=slct, **kwds )
 

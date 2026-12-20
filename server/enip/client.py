@@ -185,18 +185,14 @@ def int_validate( x, lo, hi ):
     assert lo <= res <= hi, "Invalid %d; not in range (%d,%d)" % ( res, lo, hi)
     return res
 
-def bool_validate( b ):
-    try:
-        res		= int( b ) != 0
-        return res
-    except ValueError:
-        pass
-    lowered = b.lower()
-    if lowered == "true":
-        return True
-    if lowered == "false":
-        return False
-    raise ValueError("Invalid %s; could not be interpreted as boolean" % b)
+def bool_validate( x ):
+    """A BOOL from a number (any non-zero value is True), or from the word true or false (any case)."""
+    word			= str( x ).strip().lower()
+    if word in ( 'true', 'false' ):
+        return word == 'true'
+    if word.lstrip( '+-' ).isdigit():
+        return int( word ) != 0
+    raise ValueError( "Invalid %s; not a number, true or false" % ( x, ))
 
 CIP_TYPES			= {
     'STRING':	(parser.STRING.tag_type, 0,				str ),
