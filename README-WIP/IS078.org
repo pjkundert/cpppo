@@ -57,30 +57,79 @@ drop late replies to timed-out requests, as #32 needs.
 
 * Tasks
 ** DONE Decide: pair by key and keep the session usable (2026-12-19)
-** TODO The relay and the failing tests
-** TODO Keys, outstanding set, =harvest= by key, the two exceptions
-** TODO =@maintain_gateway= for generator methods
-** TODO =make nix-grid=; =make nix-test-readme=
+** DONE The relay and the failing tests: =server/enip/client_reply_test.py=; all six fail before
+   the change. The Class 3 case was silent: reordered replies returned =[22, 11, 44, 33]=.
+   cpppo's simulator returns the sequence count (the Class 3 test passes with the change).
+** DONE Keys, outstanding set, =harvest= by key, the two exceptions (=4984cfe=)
+** DONE =@maintain_gateway= for generator methods (=0331a16=)
+** DONE The simulator fixture also resets before its test (=adff7b7=): run after
+   =server/logix_test.py=, the tag list test found its leftover SCADA tag (also on master)
+** DONE README.org: the pairing, =NoReplyError=, =proxy.read= closing its gateway (=cba980b=)
+** DONE =make nix-grid= at =0331a16= (2026-12-19): all pass
+py27 143 passed, 10 skipped; py311-py314 149 passed, 11 skipped (6 more than master).
+=make TARGET=py313 nix-test-readme= passes (7 examples).
 ** TODO Our PR; comments on #78 and #32 (the #32 pastebin code, from 2017, isn't needed)
 
-* Draft comment
+* Draft PR (title: Pair each reply with its request by a key, not by order)
 #+begin_src markdown
-Thanks for the report and the capture.
+The client paired each reply with the next request, in the order the
+replies arrived. That fails when a device answers the requests in flight
+out of order (#78), or when a reply arrives after its request timed out
+(#32). The first fails a bare assert. The second can return another
+request's data, since sender contexts restarted at "0" on every call.
+Class 3 connected replies, which carry no sender context, were paired by
+order alone, so reordered they silently returned the wrong values.
 
-cpppo issues several requests on one session and pairs each reply
-with the next request in order. If the device answers out of order,
-or a late reply arrives after an earlier request timed out, the
-context check fails.
+Changes:
 
-After any such failure the session must be discarded and a new one
-opened, since later replies cannot be matched reliably. With
-`proxy.read` (a generator) please close the gateway in your own
-`except` block, as you do, or use `poll.run`, which does this for you.
+- Each request gets a key unique on its session: its sender context, now
+  from a counter on the session, or for a Class 3 connected request its
+  sequence count, which the target returns.
+- harvest pairs replies by key, holds early ones, yields them in request
+  order, and drops replies to no request in flight. A request unanswered
+  at the timeout raises client.NoReplyError, and a reply to another
+  service raises client.ReplyError. The session stays usable.
+- proxy.read, a generator, now closes its gateway when an exception is
+  raised while iterating; @maintain_gateway's with statement exited
+  before iteration began. Stopping early leaves the gateway open.
+- The simulator test fixture also resets cpppo's state before its test.
+- README.org documents the pairing, and the proxy closing its gateway.
 
-I will look at making cpppo match replies by context, and at closing
-the session itself when a mismatch occurs.
+Tests: a relay between the client and the simulator reorders, delays or
+withholds replies, for single requests, Multiple Service Packets, Class 3
+connections and proxy.read. All six fail before the change.
 
-To confirm the cause for the Micro820 case, could you post the
-INFO-level log (`cpppo.log_cfg['level'] = logging.INFO`) from just
-before the first error, and whether any timeouts occur earlier?
+The connected case relies on the target returning the sequence count,
+which cpppo's simulator and libplctag's Logix emulator do. It is not yet
+confirmed on a controller.
+
+Fixes #78.
+Fixes #32.
+#+end_src
+
+* Draft comment for #78
+#+begin_src markdown
+Thanks for the report, and for the capture: it showed exactly what was
+wrong. Your device answered the two requests in flight out of order,
+which it may do, and cpppo paired each reply with the next request in
+arrival order.
+
+#PR pairs each reply with its request by its sender context (or, on a
+Class 3 connection, its sequence count), and returns them in request
+order. A request left unanswered within the timeout now raises
+client.NoReplyError, and proxy.read closes its gateway itself when that
+happens, so your except block is no longer needed (though harmless).
+#+end_src
+
+* Draft comment for #32
+#+begin_src markdown
+This was most likely what we suspected in 2017: a reply arriving after
+its request had timed out, then being paired with the next request.
+The sender contexts restarted at "0" on each poll, so a late reply could
+even be taken for the next request's.
+
+#PR gives each request a sender context unique on the session, drops a
+reply that matches no request in flight, and raises client.NoReplyError
+for a request left unanswered, leaving the session usable. If you still
+see this with that change, please reopen with an INFO-level log.
 #+end_src
