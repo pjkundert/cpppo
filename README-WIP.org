@@ -33,6 +33,18 @@ summary lines here. Two branches that each add an item at the same place will co
 None.
 
 * Done
+** DONE Release 6.0.0: class-aware CIP service parsing
+[[file:README-WIP/PR133.org][Detail]]. Our PR #133. A request's service code and path are parsed
+the same way for every request; then its data with the grammar registered by the most specific
+class of the Object its path routes to (=register_specific_service_parser=), so classes may share
+an object class specific service code (Read Tag and Read Template; HART, Logix and PCCC). Also
+fixes =Logix.produce= and =HART.produce= for generic Service Code requests, HART Init's service
+code, and an unconnected request for an unknown Tag (now CIP status 0x05). Documents the CIP
+structure and cpppo's request flow, with figures (=server/enip/README.org=, exported by =make
+nix-docs=). Version 6.0.0, since it changes how CIP Objects register their services; GitHub CI
+passed at =c7af27d=; merged with =--no-ff=, and tagged =v6.0.0= on the merge, which publishes to
+PyPI (2026-12-20).
+
 ** DONE Release 5.9.0
 Branch =release/v5.9.0=: =version.py=, and README.txt and README.pdf exported from README.org
 by the new =make nix-docs= (batch Emacs and LaTeX in the flake's =docs= shell; no code blocks

@@ -6,16 +6,18 @@
 
 #+STARTUP: org-startup-with-inline-images inlineimages
 #+STARTUP: org-latex-tables-centered nil
-#+OPTIONS: ^:nil # Disable sub/superscripting with bare _; _{...} still works
+#+OPTIONS: ^:nil toc:nil # Disable sub/superscripting with bare _; _{...} still works
 
 #+LATEX_HEADER: \usepackage[margin=1.0in]{geometry}
 
 #+ATTR_LATEX: :width 10cm
 [[https://perry.kundert.ca/images/dominion-logo.png]]
 
+#+TOC: headlines 2
+
 * Comm. Protocol Python Parser and Originator
   
-  Cpppo (pronounced 'c'+3*'p'+'o' in Python) is used to implement binary
+  Cpppo (pronounced ='c'+3*'p'+'o'= in Python) is used to implement binary
   communications protocol parsers.  The protocol's communication elements are
   described in terms of state machines which change state in response to input
   events, collecting the data and producing output data artifacts.
@@ -24,18 +26,18 @@
 
    Cpppo depends on several Python packages:
 
-   | Package            | For?           | Description                                              |
-   |--------------------+----------------+----------------------------------------------------------|
-   | greenery>=2.0,<3.0 | all            | Regular Expression parsing and state machinery library   |
-   | ipaddress          | all            | IP address manipulation                                  |
-   | argparse           | all (<2.7)     | Command-line argument parsing                            |
-   | configparser       | all (<3.0)     | Parsing for CIP Object configuration files               |
-   | pytz>2014.7        | history        | The Python time-zone library                             |
-   | tzlocal>=1.1.1     | history        | Access to system's local timezone (on Mac, Windows)      |
-   | pymodbus==3.8.1    | remote         | Modbus/TCP and RTU support for Python 3.9 and newer |
-   | pytest             | all tests      | A Python unit-test framework                             |
-   | web.py             | web API        | The web.py HTTP web application framework (optional)     |
-   | minimalmodbus      | serial tests   | A Modbus implementation, used for testing Modbus serial  |
+   | Package            | For?         | Description                                             |
+   |--------------------+--------------+---------------------------------------------------------|
+   | greenery>=2.0,<3.0 | all          | Regular Expression parsing and state machinery library  |
+   | ipaddress          | all          | IP address manipulation                                 |
+   | argparse           | all (<2.7)   | Command-line argument parsing                           |
+   | configparser       | all (<3.0)   | Parsing for CIP Object configuration files              |
+   | pytz>2014.7        | history      | The Python time-zone library                            |
+   | tzlocal>=1.1.1     | history      | Access to system's local timezone (on Mac, Windows)     |
+   | pymodbus==3.8.1    | remote       | Modbus/TCP and RTU support for Python 3.9 and newer     |
+   | pytest             | all tests    | A Python unit-test framework                            |
+   | web.py             | web API      | The web.py HTTP web application framework (optional)    |
+   | minimalmodbus      | serial tests | A Modbus implementation, used for testing Modbus serial |
    
    To install 'cpppo' and its required dependencies using pip (recommended):
    : $ pip install cpppo
@@ -92,11 +94,11 @@
 
 ** EtherNet/IP CIP Controller Communications Simulator/Client
 
-   A subset of the EtherNet/IP client and server protocol is implemented, and a
-   simulation of a subset of the Tag communications capability of a
-   Allen-Bradley ControlLogix 5561 Controller is provided.  It is capable of
-   simulating ControlLogix Tag access, via the Read/Write Tag [Fragmented]
-   services.
+   A subset of the EtherNet/IP client and server protocol is implemented as
+   described in [[./server/enip/README.org][./server/enip/README.org]], and a simulation of a subset of the
+   Tag communications capability of a Allen-Bradley ControlLogix 5561 Controller
+   is provided.  It is capable of simulating ControlLogix Tag access, via the
+   Read/Write Tag [Fragmented] services.
 
    Use =client.connector( host )= for unconnected explicit messaging and
    =client.explicit( host )= for connected explicit messaging (Class 3) over
@@ -104,11 +106,12 @@
    Use =client.implicit( host, io_profile=profile )= for Class 1 I/O. The
    =client.explicit= constructor also supports Class 1 with =transport_class=1=
    and an =io_profile=.
-   The default Class 1 requested packet interval (=rpi_us=) is 50,000 microseconds.
-   The supported profile is cyclic *Input Only*
-   with fixed-size, modeless I/O over IPv4 unicast UDP and packet intervals
-   from 10 ms to 10 s. The adapter accepts one connection at a time. See the
-   printer example below for the assembly connection points and status layout.
+
+   The default Class 1 requested packet interval (=rpi_us=) is 50,000
+   microseconds.  The supported profile is cyclic *Input Only* with fixed-size,
+   modeless I/O over IPv4 unicast UDP and packet intervals from 10 ms to 10
+   s. The adapter accepts one connection at a time. See the printer example
+   below for the assembly connection points and status layout.
 
    As of 5.8, Class 3 calls through =client.implicit= emit a
    =DeprecationWarning= and retain the fallback path =1/0/@2/1= through
@@ -979,16 +982,16 @@
      The base class =client.client= implements  all the basic I/O capabilities
      for pipeline-capable TCP/IP and UDP/IP I/O with EtherNet/IP CIP devices.
 
-     | Keyword                        | Description                                                        |
-     |--------------------------------+--------------------------------------------------------------------|
-     | host                           | A =cpppo.server.enip.get_attribute= proxy derived class            |
-     | port                           | Target port (if not 44818)                                         |
-     | timeout                        | Optional timeout on =socket.create_connection=
-     | dialect                        | An EtherNet/IP CIP dialect, if not logix.Logix                     |
-     | udp (False)                    | Establishes a UDP/IP socket to use for request (eg. List Identity) |
-     | broadcast (False)              | Avoids connecting UDP/IP sockets; may receive many replies         |
-     | source_address | Bind to a specific local interface (Default: 0.0.0.0:0)            |
-     | profiler                       | If using a Python profiler, provide it to disable around I/O code  |
+     | Keyword           | Description                                                        |
+     |-------------------+--------------------------------------------------------------------|
+     | host              | A =cpppo.server.enip.get_attribute= proxy derived class            |
+     | port              | Target port (if not 44818)                                         |
+     | timeout           | Optional timeout on =socket.create_connection=                     |
+     | dialect           | An EtherNet/IP CIP dialect, if not logix.Logix                     |
+     | udp (False)       | Establishes a UDP/IP socket to use for request (eg. List Identity) |
+     | broadcast (False) | Avoids connecting UDP/IP sockets; may receive many replies         |
+     | source_address    | Bind to a specific local interface (Default: 0.0.0.0:0)            |
+     | profiler          | If using a Python profiler, provide it to disable around I/O code  |
 
      Once connectivity is established, a sequence of CIP requests can be issued
      using the the methods =.read=, =.write=, =.list_identity=, etc.
@@ -1127,7 +1130,7 @@
      | connection | 8/16-bit Connection number             |
      | symbolic   | ISO-8859-1 Symbolic Tag name           |
      | port,link  | Port number, Link number or IP address |
-     |            | (typically valid only in =route_path=) | 
+     |            | (typically valid only in =route_path=) |
 
      The number of elements in a request is normally deduced from an index
      range; for example, to specify 10 elements:
@@ -1156,14 +1159,14 @@
      Must be provided a sequence of 'operations' to perform, each as a dict
      containing:
 
-     | Key                      | Description                                                           |
-     |--------------------------+-----------------------------------------------------------------------|
-     | method                   | 'read', 'write', 'set/get_attribute_single', 'get_attributes_all'     |
-     | path                     | The operation's path, eg [{"class": 2},{"instance": 1},...]           |
-     | offset                   | A byte offset, for Fragmented read/write                              |
-     | elements                 | The number of elements to read/write                                  |
-     | tag_type | The EtherNet/IP type, eg. 0x00ca for "REAL"                           |
-     | data                     | For 'write', 'set_attribute...'; the sequence of data to write        |
+     | Key      | Description                                                       |
+     |----------+-------------------------------------------------------------------|
+     | method   | 'read', 'write', 'set/get_attribute_single', 'get_attributes_all' |
+     | path     | The operation's path, eg [{"class": 2},{"instance": 1},...]       |
+     | offset   | A byte offset, for Fragmented read/write                          |
+     | elements | The number of elements to read/write                              |
+     | tag_type | The EtherNet/IP type, eg. 0x00ca for "REAL"                       |
+     | data     | For 'write', 'set_attribute...'; the sequence of data to write    |
 
      Use =client.parse_operations= to convert a sequence of simple Tag assignments
      to a sequence suitable for 'operations':
@@ -2415,7 +2418,7 @@ val, = via.write( operations )
 
 ** Basic State Machines
 
-   #+BEGIN_SRC ditaa :file abplus.png :cmdline -r -S
+   #+BEGIN_SRC ditaa :file images/abplus.png :cmdline -r -S
        +-----+ 'a' +-----+ 'b' +-----+ 'b'
        |  E  |---->|  A  |---->| (B) |----+
        +-----+     +-----+     +-----+    |
@@ -2425,7 +2428,7 @@ val, = via.write( operations )
    #+END_SRC
 
    #+RESULTS:
-   [[file:abplus.png]]
+   [[file:images/abplus.png]]
 
    Run the state machine examples in order in one Python session.
 
@@ -2456,7 +2459,7 @@ val, = via.write( operations )
    giving it some of its own transitions.  For example, lets make a machine that
    accepts 'ab+' separated by ',[ ]*'.
 
-   #+BEGIN_SRC ditaa :file abplus_csv.png :cmdline -r -S
+   #+BEGIN_SRC ditaa :file images/abplus_csv.png :cmdline -r -S
                           +------------------------------+
                           |                              |
                           v                              |
@@ -2472,7 +2475,7 @@ val, = via.write( operations )
    #+END_SRC
 
    #+RESULTS:
-   [[file:abplus_csv.png]]
+   [[file:images/abplus_csv.png]]
 
    This is implemented:
 
@@ -2503,13 +2506,13 @@ val, = via.write( operations )
 
    We use [[https://github.com/ferno/greenery]] to convert regular expressions into
    greenery.fsm machines, and post-process these to produce a cpppo.dfa.  The
-   regular expression '(ab+)((,[ ]*)(ab+))*' is equivalent to the above (except
+   regular expression ='(ab+)((,[ ]*)(ab+))*'= is equivalent to the above (except
    that it doesn't ignore the separators), and produces the following state
    machine:
 
-   #+BEGIN_SRC ditaa :file abplus_regex.png :cmdline -r -S
+   #+BEGIN_SRC ditaa :file images/abplus_regex.png :cmdline -r -S
                         +--------------------------------+
-                        |                                |
+                       |                                |
                         v                                | 'a'
        +-----+ 'a'   +-----+ 'b'   +-----+ ','   +-----+ |
        |  0' |------>|  2  |------>| (3) |------>|  4  |-+
@@ -2522,7 +2525,7 @@ val, = via.write( operations )
    #+END_SRC
 
    #+RESULTS:
-   [[file:abplus_regex.png]]
+   [[file:images/abplus_regex.png]]
 
    The =True= transition out of each state ensures that the =cpppo.state=
    machine will yield a None (non-transition) when encountering an invalid

@@ -77,11 +77,14 @@ demo, and README checks from separate virtualenvs outside the checkout.
 
 ### README exports
 
-`make nix-docs` exports `README.org` to `README.txt` and `README.pdf` with
-batch Emacs and LaTeX in the flake's `docs` shell. It runs no code blocks:
-the examples' results are exported as recorded in `README.org` (check them
-with `make nix-test-readme`), and the ditaa figures `abplus*.png` as
-committed. The PDF export downloads the header logo from its web host.
+`make nix-docs` exports `README.org` and `server/enip/README.org` each to
+`README.txt` and `README.pdf` beside it, with batch Emacs and LaTeX in the
+flake's `docs` shell. It runs no code blocks: the examples' results are
+exported as recorded (check `README.org`'s with `make nix-test-readme`), and
+the ditaa figures as committed in each `images/` directory. The text shows
+each figure's ASCII source. After changing a figure, render it again with
+ditaa (Emacs `C-c C-c` on its block, or `ditaa -r -S`) and commit the PNG.
+The PDF export downloads the header logo from its web host.
 
 ### Python 2.7 scope
 
@@ -111,7 +114,8 @@ The project has several optional dependency groups:
 ### Core Components
 
 1. **automata.py** - Deterministic finite automata implementation using greenery library
-2. **server/enip/** - EtherNet/IP CIP protocol implementation
+2. **server/enip/** - EtherNet/IP CIP protocol implementation. `server/enip/README.org`
+   describes the protocol's layers and how a request is parsed, routed and answered.
    - `main.py` - EtherNet/IP server entry point
    - `client.py` - EtherNet/IP client implementation
    - `parser.py` - Protocol message parsing
