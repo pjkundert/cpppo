@@ -81,7 +81,9 @@ drop late replies to timed-out requests, as #32 needs.
 ** DONE =make nix-grid= at =0331a16= (2026-12-19): all pass
 py27 143 passed, 10 skipped; py311-py314 149 passed, 11 skipped (6 more than master).
 =make TARGET=py313 nix-test-readme= passes (7 examples).
-** TODO Our PR; comments on #78 and #32 (the #32 pastebin code, from 2017, isn't needed)
+** DONE Our PR #130; comments on #78 and #32 (the #32 pastebin code, from 2017, wasn't needed)
+** DONE GitHub CI on #130 passed at =db604f8= (all six jobs); merged with =--no-ff= (2026-12-19)
+** TODO Confirm on a real controller that Class 3 replies return the sequence count
 
 * Draft PR (title: Pair each reply with its request by a key, not by order)
 #+begin_src markdown

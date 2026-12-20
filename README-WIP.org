@@ -30,14 +30,16 @@ edits only its own item, items stay separated by a blank line, and there are no 
 summary lines here. Two branches that each add an item at the same place will conflict; keep both.
 
 * Active
-** NEXT Issues #78 and #32: replies paired with the wrong request
-[[file:README-WIP/IS078.org][Detail]]. Branch =fix-reply-matching=. The client pairs each reply
-with the next request in arrival order, so a device answering out of order (#78), or a late reply
-after a timeout (#32, probably), fails a bare assert or returns another request's data. Pair
-replies by a key unique on the connection, return them in request order, drop stale ones, and
-close the gateway on errors raised while iterating =proxy.read=.
+None.
 
 * Done
+** DONE Issues #78 and #32: replies paired with the wrong request
+[[file:README-WIP/IS078.org][Detail]]. Our PR #130. Each reply is paired with its request by its
+sender context (now unique on the session), or on a Class 3 connection by its sequence count,
+and yielded in request order; late replies are dropped, an unanswered request raises
+=NoReplyError=, and the session stays usable. A counterparty that doesn't return the key has its
+replies paired in order. =proxy.read= closes its gateway on failure. Merged with =--no-ff=.
+
 ** DONE PR #126: Logix tag list, LOGIX_STRING, structure member paths (Russell Wing)
 [[file:README-WIP/PR126.org][Detail]]. Russell's three commits (copyright assigned in #125), with
 our fixes, in our PR #129: the tag list cache key, Template routing only for virtual instances,
