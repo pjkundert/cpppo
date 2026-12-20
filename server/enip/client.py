@@ -181,7 +181,7 @@ def parse_context( sender_context ):
 # 
 
 def int_validate( x, lo, hi ):
-    res			= int( x, base = 0)
+    res			= int( x )
     assert lo <= res <= hi, "Invalid %d; not in range (%d,%d)" % ( res, lo, hi)
     return res
 
@@ -926,28 +926,30 @@ class client( object ):
 
     def set_attributes_all( self, path, data, elements=1, tag_type=None,
               route_path=None, send_path=None, timeout=None, send=True,
-              sender_context=b'', **kwds):
+              sender_context=b'', **kwds ):
+        """Convert the supplied tag_type data into USINTs if necessary, and perform the Set Attributes
+        All.  Omit tag_type to supply raw unsigned bytes: the values of each of the Object's
+        settable Attributes, in order (as returned by Get Attributes All).
 
+        """
         if elements is None:
-            elements        = len( data )
+            elements		= len( data )
         else:
             assert elements == len( data ), \
                 "Inconsistent elements: %d doesn't match data length: %d" % ( elements, len( data ))
-
-        req         = dotdict()
-        req.path        = { 'segment': [
+        data			= _request_payload( data, tag_type )
+        req			= dotdict()
+        req.path		= { 'segment': [
             dotdict( d ) for d in device.parse_path( path )
         ]}
-        req.set_attributes_all= {
-            'data':     data,
-            'elements':     elements,
+        req.set_attributes_all	= {
+            'data':		data,
+            'elements':		len( data ),
         }
-        
         if send:
             self.req_send(
                 request=req, route_path=route_path, send_path=send_path, timeout=timeout,
                 sender_context=sender_context, **kwds )
-        
         return req
 
     def get_attribute_single( self, path,
@@ -1475,11 +1477,12 @@ class connector( client ):
                         tag_type=op.get( 'tag_type' ) or parser.DINT.tag_type, size=op.get( 'elements', 1 ))
                 else:
                     rpyest	= multiple
-            elif method == "set_attributes_all":
-                descr          += "S_A_A"
-                req     = self.set_attributes_all( timeout=timeout, send=not multiple, **op )
-                reqest      = 8 + parser.typed_data.datasize( parser.USINT.tag_type, size=len( op['data'] ))
-                rpyest      = 4
+            elif method == 'set_attributes_all':
+                descr	       += "S_A_A "
+                req		= self.set_attributes_all( timeout=timeout, send=not multiple, **op )
+                reqest		= 8 + parser.typed_data.datasize(
+                    tag_type=op.get( 'tag_type' ) or parser.USINT.tag_type, size=len( op['data'] ))
+                rpyest		= 4
             elif method == "service_code":
                 req		= self.service_code( timeout=timeout, send=not multiple, **op )
                 reqest		= 1 + len( req.input ) # We've rendered the Service Request payload
