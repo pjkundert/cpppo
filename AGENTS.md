@@ -111,7 +111,8 @@ The project has several optional dependency groups:
 ### Core Components
 
 1. **automata.py** - Deterministic finite automata implementation using greenery library
-2. **server/enip/** - EtherNet/IP CIP protocol implementation
+2. **server/enip/** - EtherNet/IP CIP protocol implementation. `server/enip/README.org`
+   describes the protocol's layers and how a request is parsed, routed and answered.
    - `main.py` - EtherNet/IP server entry point
    - `client.py` - EtherNet/IP client implementation
    - `parser.py` - Protocol message parsing
