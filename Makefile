@@ -42,7 +42,7 @@ GRID_JOBS ?= $(if $(GRID_ISOLATE),$(words $(GRID_TARGETS)),1)
 GRID_RUNS = $(addprefix nix-grid-,$(GRID_TARGETS))
 GRID_WRAP = $(if $(GRID_ISOLATE),$(GRID_NETNS))
 
-.PHONY: help all test test-class1-interop test-artifacts test-readme venv venv-setup install build build-check wheel clean analyze pylint nix-grid $(GRID_RUNS)
+.PHONY: help all test test-class1-interop test-artifacts test-readme venv venv-setup install build build-check wheel clean analyze pylint docs nix-docs nix-grid $(GRID_RUNS)
 all: help
 
 help:
@@ -61,6 +61,7 @@ help:
 	  '  make nix-build / nix-wheel         Build distributions / wheel only' \
 	  '  make nix-install                   Install cpppo with optional dependencies' \
 	  '  make nix-analyze / nix-pylint       Run linters' \
+	  '  make nix-docs                       Export README.org to README.txt and README.pdf' \
 	  '  make clean                         Remove local build and Python cache files' \
 	  '  See CLAUDE.md for interpreter, pytest, and serial options.'
 
@@ -88,6 +89,28 @@ $(GRID_RUNS): nix-grid-%:
 	then result=PASS; else result=FAIL; fi; \
 	summary=$$(grep -E '^=+ .*(passed|failed|error|no tests ran).* in [0-9.]+ ?s' "$$log" | tail -1 | tr -d '='); \
 	echo "$$result $*:$${summary:- (no pytest summary; see $$log)} [$$(date +%T)]" | tee "$(GRID_DIR)/$*.result"
+
+# Export README.org to README.txt and README.pdf with batch Emacs and LaTeX, in the flake's
+# docs shell.  No code block runs (:eval never-export): the examples' results are exported as
+# recorded in README.org, and the ditaa figures (abplus*.png) as committed.  UTF-8 text matches
+# the committed README.txt (the batch default is plain ASCII).  Emacs 30 refuses remote resources
+# in batch mode, so allow the header logo's host.
+DOC_RENDER_EVAL = (progn \
+	    (require (quote ox-ascii)) (require (quote ox-latex)) (require (quote ob-ditaa)) \
+	    (setq org-ascii-charset (quote utf-8)) \
+	    (setq org-safe-remote-resources (list "\\`https://perry\\.kundert\\.ca/")) \
+	    (setq org-babel-default-header-args \
+		  (cons (cons :eval "never-export") org-babel-default-header-args)) \
+	    (setq org-babel-default-header-args:ditaa \
+		  (cons (cons :eval "never-export") org-babel-default-header-args:ditaa)) \
+	    (org-ascii-export-to-ascii) \
+	    (org-latex-export-to-pdf))
+
+docs: README.org
+	emacs --batch $< --eval '$(DOC_RENDER_EVAL)'
+
+nix-docs:
+	nix develop "./#docs" $(NIX_OPTS) --command make docs
 
 # Use the flake's interpreter and GNU Make, even when invoked from another venv.
 nix-%:

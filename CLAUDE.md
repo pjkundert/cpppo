@@ -73,6 +73,14 @@ make TARGET=interop nix-test-artifacts
 `DIST_DIR`. It builds the reference peers and runs the Class 1 suite, printer
 demo, and README checks from separate virtualenvs outside the checkout.
 
+### README exports
+
+`make nix-docs` exports `README.org` to `README.txt` and `README.pdf` with
+batch Emacs and LaTeX in the flake's `docs` shell. It runs no code blocks:
+the examples' results are exported as recorded in `README.org` (check them
+with `make nix-test-readme`), and the ditaa figures `abplus*.png` as
+committed. The PDF export downloads the header logo from its web host.
+
 ### Python 2.7 scope
 
 The CPython 2.7 environment covers the protocol parser, EtherNet/IP simulators, history, and other compatible tests. The current PyModbus 3.8 integration and Modbus command-line tools require Python 3.9 or newer.
