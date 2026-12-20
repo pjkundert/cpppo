@@ -30,7 +30,10 @@ edits only its own item, items stay separated by a blank line, and there are no 
 summary lines here. Two branches that each add an item at the same place will conflict; keep both.
 
 * Active
-None.
+** NEXT Release 5.9.0
+Branch =release/v5.9.0=: =version.py=, and README.txt and README.pdf exported from README.org
+(Org 9.6, without evaluating its code blocks). Our PR, then merge with =--no-ff=; then tag =v5.9.0=
+on the merge, which publishes to PyPI (ask first).
 
 * Done
 ** DONE Write Tag Fragmented within elements of atomic arrays
