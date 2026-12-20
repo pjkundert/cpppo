@@ -88,9 +88,9 @@ def test_service_names_follow_the_class():
 @pytest.mark.parametrize( "multiple", [ 0, 500 ] )
 @pytest.mark.parametrize( "connected", [ False, True ] )
 def test_each_class_grammar_for_one_service_code( connected, multiple ):
-    """Read Tag, Read Template, and Read Reading (each 0x4C) to Objects of each class, by Unconnected
-    Send or connected requests, alone or in one Multiple Service Packet: each request is parsed and
-    answered by its own class."""
+    """Read Tag, Read Template, and Read Reading (each 0x4C) to Objects of each class, and a Read Tag
+    of an unknown Tag, by Unconnected Send or connected requests, alone or in one Multiple Service
+    Packet: each request is parsed and answered by its own class."""
     tags			= [ "Counts=DINT[10]", "Pump.Speed=REAL", "Pump.Count=DINT" ]
     pump			= [ s for s in taglist.build( declared( tags )).templates.values()
                                     if s.name == "Pump" ][0]
@@ -98,7 +98,7 @@ def test_each_class_grammar_for_one_service_code( connected, multiple ):
         Gauge( instance_id=1 )
         Dial( instance_id=1 )
         past_end		= parser.UDINT.produce( 0xFFFF ) + parser.UINT.produce( 100 )
-        operations		= list( client.parse_operations( [ "Counts[1-2]" ] )) + [
+        operations		= list( client.parse_operations( [ "Counts[1-2]", "Missing" ] )) + [
             dict( method='service_code', code=0x4C, path='@0x370/1',
                   data=[ 3 ], tag_type=parser.USINT.tag_type ),
             dict( method='service_code', code=0x4C, path='@0x371/1',
@@ -114,8 +114,9 @@ def test_each_class_grammar_for_one_service_code( connected, multiple ):
             results		= [ ( sts, val ) for _,_,_,_,sts,val in connection.pipeline(
                 operations=operations, multiple=multiple, timeout=5.0 ) ]
 
-    counts,gauge,dial,template	= results
+    counts,missing,gauge,dial,template = results
     assert counts == ( 0x00, [ 0, 0 ] )
+    assert missing[0] not in ( 0x00, 0x06 ) and missing[1] is None
     assert gauge == ( 0x00, [ 1003 ] )
     assert dial == ( 0x00, [ 1004 ] )
     assert template == ( ( 0xFF, [ taglist.BEYOND_END ] ), None )	# Read Template past the end

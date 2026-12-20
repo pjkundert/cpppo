@@ -2427,8 +2427,14 @@ class Connection_Manager( Object ):
                         #                 repr( data ) if log.getEffectiveLevel() < logging.DETAIL else misc.reprlib.repr( data ))
             if log.isEnabledFor( logging.DETAIL ):
                 log.detail( "%s Routing request to target Object at address %s", self, enip_format( targetpath ))
-            # We have the service and path. Find the target Object (see state_multiple_service.closure)
-            target		= lookup_routed( targetpath.path, targetpath.get( 'service' ))
+            # We have the service and path. Find the target Object (see state_multiple_service.closure).
+            # If the path doesn't resolve (eg. an unknown Tag), the Message Router answers the request
+            # with an error status, as it does a connected request.
+            try:
+                target		= lookup_routed( targetpath.path, targetpath.get( 'service' ))
+            except Exception as exc:
+                log.info( "%s Unresolved address %s: %s", self, enip_format( targetpath ), exc )
+                target		= lookup( Message_Router.class_id, 1 )
             if log.isEnabledFor( logging.DETAIL ):
                 log.detail( u"{} Found target object for address {}: {!r}".format(
                     self, enip_format( targetpath ), target ))
