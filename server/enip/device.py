@@ -31,7 +31,8 @@ enip.device	-- support for implementing an EtherNet/IP device Objects and Attrib
 
 """
 __all__				= ['dialect', 'lookup_reset', 'lookup', 'resolve', 'resolve_element',
-                                   'redirect_tag', 'resolve_tag', 'subscript_tag', 'lookup_class_routed',
+                                   'redirect_tag', 'resolve_tag', 'subscript_tag',
+                                   'lookup_class_routed', 'lookup_routed',
                                    'parse_int', 'parse_path', 'parse_path_elements', 'parse_path_component',
                                    'port_link', 'parse_route_path', 'parse_connection_path',
                                    'RequestUnrecognized', 'Object', 'Attribute',
