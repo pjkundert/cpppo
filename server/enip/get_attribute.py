@@ -70,6 +70,7 @@ import argparse
 import collections
 import contextlib
 import functools
+import inspect
 import itertools
 import json
 import logging
@@ -352,11 +353,27 @@ class proxy( object ):
         threads from beginning their I/O 'til the current thread is done harvesting all of its
         responses.
 
+        A generator method (eg. read) does its I/O as it is iterated, so the gateway is opened when
+        iteration begins, and discarded on any Exception raised while iterating.  A caller that stops
+        iterating early (eg. breaks out of its loop) leaves the gateway open: any replies still
+        outstanding are dropped when they arrive.
+
         """
-        @functools.wraps( function )
-        def wrapper( inst, *args, **kwds ):
-            with inst:
-                return function( inst, *args, **kwds )
+        if inspect.isgeneratorfunction( function ):
+            @functools.wraps( function )
+            def wrapper( inst, *args, **kwds ):
+                with inst:
+                    with contextlib.closing( function( inst, *args, **kwds )) as generator:
+                        try:
+                            for item in generator:
+                                yield item
+                        except GeneratorExit:
+                            return # The caller stopped iterating; not a failure
+        else:
+            @functools.wraps( function )
+            def wrapper( inst, *args, **kwds ):
+                with inst:
+                    return function( inst, *args, **kwds )
         return wrapper
 
     @maintain_gateway

@@ -20,6 +20,7 @@ import pytest
 
 from . import client
 from .device_test import simulator
+from .get_attribute import proxy
 
 log				= logging.getLogger( "reply.test" )
 
@@ -134,6 +135,11 @@ def delayed():
     return policy
 
 
+def withheld( frame, send ):
+    """A policy sending no reply."""
+    pass
+
+
 @contextlib.contextmanager
 def relayed( *tags ):
     """A simulator serving the tags, behind a relay; yields the relay."""
@@ -204,3 +210,34 @@ def test_connected_replies_out_of_order():
             got			= values( connection.pipeline(
                 operations=client.parse_operations( NAMES ), depth=2, timeout=5.0 ))
     assert got == [ [ v ] for v in VALUES ]
+
+
+def test_proxy_read_closes_its_gateway_on_failure():
+    """An exception raised while iterating proxy.read closes the gateway; the next read opens
+    another."""
+    with relayed( *TAGS ) as via:
+        gateway			= proxy( *via.address, timeout=0.5 )
+        assert list( gateway.read( [ "A" ] )) == [ [ 0 ] ]
+        assert gateway.gateway is not None
+        via.policy		= withheld
+        with pytest.raises( client.NoReplyError ):
+            list( gateway.read( [ "A" ] ))
+        assert gateway.gateway is None
+        via.policy		= None
+        assert list( gateway.read( [ "A" ] )) == [ [ 0 ] ]
+        gateway.close_gateway()
+
+
+def test_proxy_read_stopped_early_keeps_its_gateway():
+    """Stopping early leaves the gateway open.  The reply to a request still in flight is dropped
+    when it arrives, so the next read gets its own replies."""
+    with relayed( *TAGS ) as via:
+        gateway			= proxy( *via.address, timeout=5.0 )
+        with client.connector( *via.address, timeout=5.0 ) as conn:
+            assign( conn )
+        reader			= gateway.read( [ "A", "B" ] )
+        assert next( reader ) == [ 11 ]
+        reader.close()
+        assert gateway.gateway is not None
+        assert list( gateway.read( [ "C", "D" ] )) == [ [ 33 ], [ 44 ] ]
+        gateway.close_gateway()
