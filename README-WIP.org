@@ -30,7 +30,12 @@ edits only its own item, items stay separated by a blank line, and there are no 
 summary lines here. Two branches that each add an item at the same place will conflict; keep both.
 
 * Active
-None.
+** NEXT PR #116: Set Attributes All (0x02)
+[[file:README-WIP/PR116.org][Detail]]. Contributor PR by Heinrich Grattenthaler (copyright
+assigned), landed through our own branch with his commit unchanged. Set Attributes All writes,
+in order, each settable attribute that Get Attributes All returns, parsing each value with the
+Attribute's own parser (so SSTRING and STRING work, and Set Attribute Single too), all before
+assigning any; statuses 0x13, 0x15 and 0x0E; client =set_attributes_all()=.
 
 * Done
 ** DONE Release 6.0.0: class-aware CIP service parsing

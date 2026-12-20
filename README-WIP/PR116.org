@@ -1,0 +1,75 @@
+#+TITLE: PR #116: Set Attributes All (0x02)
+#+STARTUP: content
+#+TODO: TODO NEXT WAIT | DONE DROP
+
+[[file:../README-WIP.org][WIP index]]. https://github.com/pjkundert/cpppo/pull/116
+
+* Summary
+| Author    | Heinrich Grattenthaler (filterdev)                                 |
+| Commits   | b047a18 "add support for set_attributes_all (0x02)", on 8e21a55 (2023-01-23) |
+| Size      | +109/-4: device.py, client.py, get_attribute.py                    |
+| Copyright | Assigned 2026-12-20 in a PR comment (see below); accepted            |
+| Merge     | Textually clean against master                                     |
+| Verdict   | Rework                                                             |
+| Related   | #59 (connected Get Attributes All), partly                         |
+
+Server: =Object.request= handles 0x02 by checking that the data is the total size of attributes 1..N,
+then unpacking each with =struct_format=. Client: a new =set_attributes_all()=, with
+=get_attribute.py= turning =@c/i= with =data= into Set Attributes All.
+
+* Findings
+| Where | Problem |
+|-------+---------|
+| device.py (SA_ALL_RPY) | Uses =struct_format= and =struct_calcsize= for every attribute. SSTRING and STRING have no =struct_format=, and their =struct_calcsize= (80) is only an estimate, so any object with a string attribute (Identity's Product Name, TCP/IP's Host Name) fails. |
+| device.py | Writes every attribute 1..N, ignoring which attributes are settable. The CIP spec defines Set Attributes All per class, usually over the settable subset. |
+| device.py | Assigns each attribute as it goes, so a failure part-way leaves the object half-written. Parse everything first, then assign. |
+| device.py | A wrong length is an =assert=, which becomes a generic error. CIP returns 0x13 (Not enough data) or 0x15 (Too much data), and 0x0E (Attribute not settable). |
+| get_attribute.py | =int(x, base=0)= changes how ="010"= parses (now octal 8, or an error on Python 3) for every user. |
+| get_attribute.py | =@c/i=data= now silently becomes a write; before, it was an error. A typo'd read now sends a write. |
+| tests | None. |
+
+* Copyright
+Heinrich assigned his copyright on 2026-12-20 in a comment on #116, from his new account hg99dev:
+his =filterdev= account, which holds the fork, was deleted, so he can't amend or push the commit.
+Perry accepted it. Land =b047a18= unchanged on our own branch (it is held locally as
+=refs/pr/116=, and by GitHub as =refs/pull/116/head=), and quote and link his comment in our
+merge commit:
+
+#+begin_quote
+I - Heinrich Grattenthaler - hereby assign Copyright to Dominion Research & Development Corp.
+#+end_quote
+
+* Tasks
+** DONE Copyright assignment (2026-12-20, PR comment)
+** TODO Post the review (draft below)
+** TODO If reworked: tests against Identity and a custom object; datasim =make nix-grid=
+
+* Draft review comment
+#+begin_src markdown
+Thanks, Heinrich, and sorry for the long wait.
+
+Set Attributes All is a reasonable service to support, but this
+needs some rework:
+
+1. String attributes. The server unpacks each attribute with its
+   parser's `struct_format`. SSTRING and STRING have none (and their
+   `struct_calcsize` is only an estimate), so any object with a string
+   attribute (Identity, TCP/IP) fails. Please parse with each
+   attribute's parser instead, as Set Attribute Single does.
+2. Which attributes. It writes every attribute from 1 up. Set
+   Attributes All covers only an object's settable attributes; please
+   honour them (and return 0x0E if none are settable).
+3. Atomicity and status. Please parse all values before assigning
+   any, and return 0x13 or 0x15 for too little or too much data,
+   rather than an assertion.
+4. `int(x, base=0)` in get_attribute.py changes how existing
+   arguments such as "010" parse; please drop it, or limit it to an
+   explicit 0x prefix.
+5. `@c/i=data` used to be an error and now silently sends a write.
+   I'd rather make this explicit (eg. a `--set-all` option, or a
+   distinct syntax).
+6. Tests: a round trip against a simulated object with mixed types,
+   including a string.
+
+And as I mentioned, each commit needs the copyright assignment line.
+#+end_src
