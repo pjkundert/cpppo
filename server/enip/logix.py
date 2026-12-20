@@ -47,7 +47,7 @@ from .device import ( Object, Attribute,
                       resolve_element, resolve_tag, resolve, redirect_tag, lookup )
 from . import ucmm, taglist
 from .parser import ( BOOL, ULINT, LINT, UDINT, DINT, UINT, INT, USINT, SINT, STRUCT, STRING,
-                      LREAL, REAL, EPATH, typed_data, octets_encode,
+                      SSTRING, LREAL, REAL, EPATH, typed_data, octets_encode,
                       move_if, octets_drop, octets_noop, enip_format, status )
 
 log				= logging.getLogger( "enip.lgx" )
@@ -703,8 +703,18 @@ def __write_tag():
 
     # We have to decide (below) whether to insert parsing the .structure_tag, before elements
     delm			= UINT(		'elements', 	context=context, extension='.elements' )
+    def elements_limit( path=None, data=None, **kwds ):
+        """Parse only the data of the .elements being written, if each has a fixed size.  Any octets
+        after them are ignored (pycomm3 sends its single Tag write twice in a row, and a Controller
+        accepts it).  Other types (eg. STRING, STRUCT) parse everything that remains."""
+        tag_type		= data[path+'.type']
+        if tag_type in typed_data.TYPES_SUPPORTED and tag_type not in (
+                SSTRING.tag_type, STRING.tag_type, STRUCT.tag_type ):
+            return typed_data.datasize( tag_type, data[path+'.elements'] )
+        return sys.maxsize
     delm[True]			= typed_data( 	'data',		context=context,
                                         tag_type='.type', structure_tag='.structure_tag',
+                                        limit=elements_limit,
                                         terminal=True )
     # After parsing .type, see if it's a STRUCT.tag_type, and get the .structure_tag before element count.
     # If its not a STRUCT.tag_type, head straight over to parse element count; otherwise, fall thru
