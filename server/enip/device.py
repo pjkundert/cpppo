@@ -354,6 +354,53 @@ def lookup_class_routed( path, service ):
     return None
 
 
+def lookup_routed( path, service ):
+    """The Object a request with this service code and path is routed to: the class instance that
+    answers the service for the addressed instances (see lookup_class_routed), or else the Object
+    the path resolves to, or None if there is no such Object.  Raises an Exception if the path
+    doesn't resolve (eg. an unknown Tag).
+
+    """
+    return lookup_class_routed( path, service ) or lookup( *resolve( path ))
+
+
+class specific_service( decide ):
+    """Chooses the grammar of the data of a request for an object class specific service, which may
+    mean different things to different classes (eg. 0x4C is Read Tag to a Logix tag, but Read
+    Template to the Template Object).  After a request's service code and path are parsed, returns
+    the data machine registered (see Object.register_specific_service_parser) by the most specific
+    class of the Object the path routes to (see lookup_routed), in its method resolution order: a
+    subclass inherits its base's grammar.  If none (eg. the path names an unknown Tag), returns the
+    default: the one registered with default=True, else the first one registered.  With only one
+    registered, it is used without routing.
+
+    """
+    def __init__( self, number ):
+        super( specific_service, self ).__init__( "0x%02X" % number )
+        self.number		= number
+        self.grammars		= {}	# {<class>: (<name>, <machine>)}
+        self.default		= None	# The (<name>, <machine>) registered with default=True
+        self.first		= None	#   or else, the first registered
+
+    def grammar( self, kind ):
+        """The (name, machine) registered by the most specific class in kind's hierarchy, if any."""
+        for base in kind.__mro__:
+            if base in self.grammars:
+                return self.grammars[base]
+        return None
+
+    def __call__( self, machine=None, source=None, path=None, data=None ):
+        found			= None
+        if len( self.grammars ) > 1:
+            try:
+                target		= lookup_routed( data[path+'.path' if path else 'path'], self.number )
+            except Exception:
+                target		= None	# eg. an unknown Tag; dispatch returns the error status
+            if target is not None:
+                found		= self.grammar( type( target ))
+        return ( found or self.default or self.first )[1]
+
+
 def parse_int( x, base=10 ):
     """Try parsing in the target base, but then also try deducing the base (eg. if we are provided with
     an explicit base such as 0x..., 0o..., 0b...).
@@ -891,10 +938,13 @@ class Object( object ):
     # it, as usual, as is any other service.
     class_routed_virtual	= ()
 
-    # A derived class may specify its own parser and lock (and service, transit, used for logging)
-    # This would be necessary if the same service numbers are used for different services.
+    # The service parser, shared by all Objects; a derived class may specify its own parser and lock
+    # (and service, transit and specific tables), as the Connection Manager does.  Object class
+    # specific services, which mean different things to different classes (eg. 0x4C, Read Tag or
+    # Read Template), share this parser too; see register_specific_service_parser.
     service			= {} # Service number/name mappings
     transit			= {} # Symbol to transition to service parser on
+    specific			= {} # Service number to its specific_service grammar chooser
 
     # The parser doesn't add a layer of context; run it with a path= keyword to add a layer
     lock			= threading.Lock()
@@ -1002,6 +1052,49 @@ class Object( object ):
                                     else enc )
         cls.parser.initial[cls.transit[enc]] \
 				= dfa( name=short, initial=machine, terminal=True )
+
+    @classmethod
+    def register_specific_service_parser( cls, number, name, short, machine, default=False ):
+        """Registers this class' grammar for an object class specific service request (eg. Logix's Read
+        Tag, 0x4C): machine parses the data following the request's service code and path.  Other
+        classes may register the same service code; each request is parsed with the grammar of the
+        class of the Object its path routes to (see specific_service).  The default=True grammar is
+        used for requests that don't route to an Object of a class with its own.  May be invoked
+        during import; no logging.
+
+        """
+        enc			= cls.parser.encode( number )
+        choice			= cls.specific.get( enc )
+        if choice is None:
+            # The first grammar for this service code: parse its service code and path, then choose.
+            srvc		= USINT(			context='service' )
+            srvc[True]	= path	= EPATH(			context='path' )
+            path[None]	= choice= specific_service( number )
+            cls.register_service_parser( number=number, name=name, short=choice.name, machine=srvc )
+            cls.specific[enc]	= choice
+        else:
+            assert cls not in choice.grammars, \
+                "Duplicate service #%s: %r number registered for Object %s" % ( number, name, cls.__name__ )
+            assert not ( default and choice.default ), \
+                "Duplicate default service #%s: %r registered for Object %s" % ( number, name, cls.__name__ )
+            assert name not in cls.service, \
+                "Duplicate service #%s: %r name   registered for Object %s" % ( number, name, cls.__name__ )
+            cls.service[name]	= enc
+        grammar			= ( name, dfa( name=short, initial=machine, terminal=True ))
+        choice.grammars[cls]	= grammar
+        choice.first		= choice.first or grammar
+        if default:
+            choice.default	= grammar
+            cls.service[enc]	= name
+
+    @classmethod
+    def service_name( cls, number ):
+        """The name of a service code (eg. a request's .service) to this class of Object, as its requests
+        are parsed (see specific_service), or "(Unknown)"."""
+        choice			= cls.specific.get( number )
+        if choice:
+            return ( choice.grammar( cls ) or choice.default or choice.first )[0]
+        return cls.service.get( number, "(Unknown)" )
 
     GA_ALL_NAM			= "Get Attributes All"
     GA_ALL_CTX			= "get_attributes_all"
@@ -1225,9 +1318,7 @@ class Object( object ):
         except Exception as exc:
             log.normal( "%r Service 0x%02x %s failed with Exception: %s\nRequest: %s\n%s\nStack %s", self,
                          data.service if 'service' in data else 0,
-                         ( self.service[data.service]
-                           if 'service' in data and data.service in self.service
-                           else "(Unknown)" ), exc, enip_format( data ),
+                         self.service_name( data.get( 'service' )), exc, enip_format( data ),
                          ''.join( traceback.format_exception( *sys.exc_info() )),
                          ''.join( traceback.format_stack()))
 
@@ -1238,9 +1329,7 @@ class Object( object ):
         # Always produce a response payload; if a failure occurred, will contain an error status.
         # If this fails, we'll raise an exception for higher level encapsulation to handle.
         log.detail( "%s Response: %s: %s", self,
-                    ( self.service[data.service]
-                      if 'service' in data and data.service in self.service
-                      else "(Unknonw)" ), enip_format( data ))
+                    self.service_name( data.get( 'service' )), enip_format( data ))
         data.input		= bytearray( self.produce( data ))
         return True # We shouldn't be able to terminate a connection at this level
 
@@ -1416,28 +1505,32 @@ def __get_attributes_all_reply():
 Object.register_service_parser( number=Object.GA_ALL_RPY, name=Object.GA_ALL_NAM + " Reply",
                                 short=Object.GA_ALL_CTX, machine=__get_attributes_all_reply() )
 
-def __get_attribute_list():
-    srvc			= USINT(		 	context='service' )
-    srvc[True]		= path	= EPATH(			context='path')
-    path[None]		= numr	= UINT(		'number',	context=Object.GA_LST_CTX, extension='.number' )
-
+def attribute_list( ctx ):
+    """A machine parsing a UINT count, then that many UINT Attribute IDs, into the list .<ctx>; eg. the
+    data of Get_Attribute_List."""
+    numr			= UINT(		'number',	context=ctx, extension='.number' )
 
     # Prepare a state-machine to parse each UINT into .UINT, and move it onto the .attribute list
-    att_			= UINT(		'attr',		context=Object.GA_LST_CTX, extension='.UINT' )
-    att_[None]			= move_if( 	'attr',		source='.'+Object.GA_LST_CTX+'.UINT',
-                                        destination=Object.GA_LST_CTX+'.attributes', initializer=lambda **kwds: [] )
+    att_			= UINT(		'attr',		context=ctx, extension='.UINT' )
+    att_[None]			= move_if( 	'attr',		source='.'+ctx+'.UINT',
+                                        destination=ctx+'.attributes', initializer=lambda **kwds: [] )
     att_[None]			= state(	'attr',
                                                 terminal=True )
 
     # Parse the number of attributes expected. TODO: handle 0 attributes?
     numr[True]		= atts	= dfa(		'attributes',
-                                                 initial=att_,	repeat='.'+Object.GA_LST_CTX+'.number' )
+                                                initial=att_,	repeat='.'+ctx+'.number' )
     atts[None]		= done	= octets_noop(	'done',
                                                 terminal=True )
-    # Finally, move the scanned list of attributes[:] to .get_attribute_list[:]
-    done.initial[None]		= move_if(	'move',	source='.'+Object.GA_LST_CTX+'.attributes',
-                                                   destination=Object.GA_LST_CTX,
-                                                initializer=lambda **kwds: [] )
+    # Finally, move the scanned list of attributes[:] to .<ctx>[:]
+    done.initial[None]		= move_if(	'move',		source='.'+ctx+'.attributes',
+                                                destination=ctx, initializer=lambda **kwds: [] )
+    return numr
+
+def __get_attribute_list():
+    srvc			= USINT(		 	context='service' )
+    srvc[True]		= path	= EPATH(			context='path')
+    path[None]			= attribute_list( Object.GA_LST_CTX )
     return srvc
 
 Object.register_service_parser( number=Object.GA_LST_REQ, name=Object.GA_LST_NAM,
@@ -1683,29 +1776,19 @@ class Message_Router( Object ):
         returning a non-truthy value iff not routing to another object, OR if the route was invalid.
 
         """
-        target			= None
         if 'path' not in data:
-            return target
-        target			= lookup_class_routed( data.path, data.get( 'service' ))
-        if target is not None:
-            return target
+            return None
         try:
-            path,ids		= None,None
-            path		= data.path
-            ids			= resolve( path )
-            if ( ids[0] == self.class_id and ids[1] == self.instance_id ):
-                return None
-            target		= lookup( *ids )
+            target		= lookup_routed( data.path, data.get( 'service' ))
         except Exception:
             # The resolution/lookup fails (eg. bad symbolic Tag); Either ignore it (return False)
             # and continue processing, so we can return a proper .status error code from the actual
             # request processing code, or raise an Exception.
-            log.warning( "%s Failed attempting to resolve path %r: class,inst,addr: %r, target: %r",
-                         self, path, ids, target )
+            log.warning( "%s Failed attempting to resolve path %r", self, data.path )
             if ( fail == self.ROUTE_FALSE ):
                 return False
             raise
-        return target
+        return None if target is self else target
 
     def request( self, data, addr=None ):
         """Any exception should result in a reply being generated with a non-zero status.  Fails with
@@ -1771,9 +1854,7 @@ class Message_Router( Object ):
             # Read Tag Fragmented that returns a subset of the requested data.
             log.normal( "%r Service 0x%02x %s failed with Exception: %s\nRequest: %s\n%s", self,
                          data.service if 'service' in data else 0,
-                         ( self.service[data.service]
-                           if 'service' in data and data.service in self.service
-                           else "(Unknown)"), exc, enip_format( data ),
+                         self.service_name( data.get( 'service' )), exc, enip_format( data ),
                          ( '' if log.getEffectiveLevel() >= logging.NORMAL # is at/below NORMAL
                            else ''.join( traceback.format_exception( *sys.exc_info() ))))
             assert data.status, \
@@ -1783,9 +1864,7 @@ class Message_Router( Object ):
         if log.isEnabledFor( logging.DETAIL ):
             log.detail( "%s Response: Service 0x%02x %s %s", self,
                         data.service if 'service' in data else 0,
-                        ( self.service[data.service]
-                          if 'service' in data and data.service in self.service
-                          else "(Unknown)"), enip_format( data ))
+                        self.service_name( data.get( 'service' )), enip_format( data ))
         data.input		= bytearray( self.produce( data ))
         return True
 
@@ -2101,6 +2180,7 @@ class Connection_Manager( Object ):
     # post-processing of Multiple Service Packet closures)
     service			= {} # Service number/name mappings
     transit			= {} # Symbol to transition to service parser on
+    specific			= {} # (none; not a Message Router)
     lock			= threading.Lock()
     parser			= dfa( service, initial=state( 'CM svc' ),
                                                 terminal=True )
@@ -2286,9 +2366,7 @@ class Connection_Manager( Object ):
                 # Read Tag Fragmented that returns a subset of the requested data.
                 log.normal( "%r Service 0x%02x %s failed with Exception: %s\nRequest: %s\n%s", self,
                              data.service if 'service' in data else 0,
-                             ( self.service[data.service]
-                               if 'service' in data and data.service in self.service
-                               else "(Unknown)"), exc, enip_format( data ),
+                             self.service_name( data.get( 'service' )), exc, enip_format( data ),
                              ( '' if log.getEffectiveLevel() >= logging.NORMAL # is at/below NORMAL
                                else ''.join( traceback.format_exception( *sys.exc_info() ))))
                 assert data.status, \
@@ -2298,9 +2376,7 @@ class Connection_Manager( Object ):
             if log.isEnabledFor( logging.DETAIL ):
                 log.detail( "%s Response: Service 0x%02x %s %s", self,
                             data.service if 'service' in data else 0,
-                            ( self.service[data.service]
-                              if 'service' in data and data.service in self.service
-                              else "(Unknown)"), enip_format( data ))
+                            self.service_name( data.get( 'service' )), enip_format( data ))
             data.input		= bytearray( self.produce( data ))
             return True
 
@@ -2352,15 +2428,10 @@ class Connection_Manager( Object ):
             if log.isEnabledFor( logging.DETAIL ):
                 log.detail( "%s Routing request to target Object at address %s", self, enip_format( targetpath ))
             # We have the service and path. Find the target Object (see state_multiple_service.closure)
-            target		= lookup_class_routed( targetpath.path, targetpath.get( 'service' ))
-            ids			= ( target.class_id, 0, None ) if target is not None else resolve( targetpath.path )
-            target		= target or lookup( *ids )
+            target		= lookup_routed( targetpath.path, targetpath.get( 'service' ))
             if log.isEnabledFor( logging.DETAIL ):
-                log.detail( u"{} Found target object for address {} resolves to {}: {!r}".format(
-                    self,
-                    enip_format( targetpath ),
-                    ', '.join( "{} {}".format( *pair ) for pair in zip( ('Class', 'Inst.', 'Attr.' ), ids )),
-                    target ))
+                log.detail( u"{} Found target object for address {}: {!r}".format(
+                    self, enip_format( targetpath ), target ))
             assert target, "Unknown CIP Object in request: %s" % ( enip_format( targetpath ))
             source		= rememberable( data.request.input )
             with target.parser as machine:

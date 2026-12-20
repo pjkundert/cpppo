@@ -44,8 +44,7 @@ from ...automata import ( decide, rememberable )
 from ... import misc
 from .device import ( Object, Attribute,
                       Message_Router, Connection_Manager, Identity, TCPIP, Logical_Segments,
-                      resolve_element, resolve_tag, resolve, redirect_tag, lookup,
-                      lookup_class_routed )
+                      resolve_element, resolve_tag, resolve, redirect_tag, lookup )
 from . import ucmm, taglist
 from .parser import ( BOOL, ULINT, LINT, UDINT, DINT, UINT, INT, USINT, SINT, STRUCT, STRING,
                       LREAL, REAL, EPATH, typed_data, octets_encode,
@@ -410,7 +409,7 @@ class Logix( Message_Router ):
                 "Path %r did not identify attribute in %r" % ( data.path['segment'], self )
             assert attribute.parser.tag_type, \
                 "Invalid EtherNet/IP type %s for %s; must have a non-zero type ID" % (
-                    attribute.parser.__class__.__name__, self.service[data.service] )
+                    attribute.parser.__class__.__name__, self.service_name( data.service ))
 
             if data.service in (self.RD_TAG_RPY, self.RD_FRG_RPY):
                 # Read Tag [Fragmented] Reply.  Fill in .data and .type/.structure_tag
@@ -538,9 +537,7 @@ class Logix( Message_Router ):
             # Read Tag Fragmented that returns a subset of the requested data.
             log.normal( "%r Service 0x%02x %s failed with Exception: %s\nRequest: %s\n%s", self,
                          data.service if 'service' in data else 0,
-                         ( self.service[data.service]
-                           if 'service' in data and data.service in self.service
-                           else "(Unknown)"), exc, enip_format( data ),
+                         self.service_name( data.get( 'service' )), exc, enip_format( data ),
                          ( '' if log.getEffectiveLevel() >= logging.NORMAL
                            else ''.join( traceback.format_exception( *sys.exc_info() ))))
             assert data.status not in (0x00, 0x06), \
@@ -551,9 +548,7 @@ class Logix( Message_Router ):
         if log.isEnabledFor( logging.DETAIL ):
             log.detail( "%s Response: Service 0x%02x %s %s", self,
                         data.service if 'service' in data else 0,
-                        ( self.service[data.service]
-                          if 'service' in data and data.service in self.service
-                          else "(Unknown)"), enip_format( data ))
+                        self.service_name( data.get( 'service' )), enip_format( data ))
         data.input		= bytearray( self.produce( data ))
         return True
 
@@ -627,22 +622,17 @@ class Logix( Message_Router ):
         return result
 
 
+# The Logix tag services are object class specific services: each request's service code and path
+# are parsed in common, then the data (below), unless its path routes to an Object of another class
+# with its own grammar for the service code (eg. Read Template, 0x4C, to the Template Object).  These
+# are the defaults, for requests whose path doesn't route to an Object (eg. an unknown Tag).
+
 def __read_tag():
-    """Read Tag Service.  The same service code addressed to the Template Object is Read Template:
-    a UDINT byte offset and UINT byte count, into .read_template."""
-    srvc			= USINT(	 	  	context='service' )
-    srvc[True]		= path	= EPATH(			context='path' )
-    tmpl			= UDINT(	'offset',	context=taglist.Template.RD_TPL_CTX, extension='.offset' )
-    tmpl[True]			= UINT(		'count',	context=taglist.Template.RD_TPL_CTX, extension='.count',
+    """Read Tag Service: the number of elements."""
+    return UINT(		'elements', 	context='read_tag',   extension='.elements',
                                         terminal=True )
-    path[None]			= decide(	'template',	state=tmpl,
-        predicate=lambda path=None, data=None, **kwds: isinstance( lookup_class_routed(
-            data[path+'.path' if path else 'path'], Logix.RD_TAG_REQ ), taglist.Template ))
-    path[None]			= UINT(		'elements', 	context='read_tag',   extension='.elements',
-                                        terminal=True )
-    return srvc
-Logix.register_service_parser( number=Logix.RD_TAG_REQ, name=Logix.RD_TAG_NAM,
-                               short=Logix.RD_TAG_CTX, machine=__read_tag() )
+Logix.register_specific_service_parser( number=Logix.RD_TAG_REQ, name=Logix.RD_TAG_NAM,
+                               short=Logix.RD_TAG_CTX, machine=__read_tag(), default=True )
 
 def __read_tag_reply():
     """Read Tag Service (reply).  Remainder of symbols are typed data."""
@@ -666,15 +656,13 @@ Logix.register_service_parser( number=Logix.RD_TAG_RPY, name=Logix.RD_TAG_NAM + 
                                short=Logix.RD_TAG_CTX, machine=__read_tag_reply() )
 
 def __read_frag():
-    """Read Tag Fragmented Service"""
-    srvc			= USINT(			context='service' )
-    srvc[True]	= path		= EPATH(			context='path' )
-    path[True]	= elem		= UINT(		'elements',	context='read_frag',  extension='.elements' )
+    """Read Tag Fragmented Service: the number of elements, and the byte offset."""
+    elem			= UINT(		'elements',	context='read_frag',  extension='.elements' )
     elem[True]			= UDINT( 	'offset',   	context='read_frag',  extension='.offset',
                                         terminal=True )
-    return srvc
-Logix.register_service_parser( number=Logix.RD_FRG_REQ, name=Logix.RD_FRG_NAM,
-                               short=Logix.RD_FRG_CTX, machine=__read_frag() )
+    return elem
+Logix.register_specific_service_parser( number=Logix.RD_FRG_REQ, name=Logix.RD_FRG_NAM,
+                               short=Logix.RD_FRG_CTX, machine=__read_frag(), default=True )
 
 def __read_frag_reply():
     """Read Tag Fragmented Service (reply).  Remainder of symbols are typed data.  If no data returned
@@ -705,11 +693,10 @@ Logix.register_service_parser( number=Logix.RD_FRG_RPY, name=Logix.RD_FRG_NAM + 
                                short=Logix.RD_FRG_CTX, machine=__read_frag_reply() )
 
 def __write_tag():
-    """Write Tag Service.  If .type is STRUCT.tag_type, we'll also read the structure_tag."""
+    """Write Tag Service: the type, number of elements, and data.  If .type is STRUCT.tag_type, we'll
+    also read the structure_tag."""
     context			= 'write_tag'
-    srvc			= USINT(		  	context='service' )
-    srvc[True]		= path	= EPATH(			context='path' )
-    path[True]		= dtyp	= UINT(		'type',   	context=context, extension='.type' )
+    dtyp			= UINT(		'type',   	context=context, extension='.type' )
 
     # We have to decide (below) whether to insert parsing the .structure_tag, before elements
     delm			= UINT(		'elements', 	context=context, extension='.elements' )
@@ -724,9 +711,9 @@ def __write_tag():
                                             STRUCT.tag_type != data['.'.join((path, context, 'type' ))])
     dtyp[None]		= strt	= STRUCT(	limit=2,    	context=context )
     strt[None]			= delm
-    return srvc
-Logix.register_service_parser( number=Logix.WR_TAG_REQ, name=Logix.WR_TAG_NAM,
-                               short=Logix.WR_TAG_CTX, machine=__write_tag() )
+    return dtyp
+Logix.register_specific_service_parser( number=Logix.WR_TAG_REQ, name=Logix.WR_TAG_NAM,
+                               short=Logix.WR_TAG_CTX, machine=__write_tag(), default=True )
 
 def __write_tag_reply():
     """Write Tag Service (reply).  In order to ensure we have a '.write_tag' attribute in the the reply
@@ -745,11 +732,9 @@ Logix.register_service_parser( number=Logix.WR_TAG_RPY, name=Logix.WR_TAG_NAM + 
                                short=Logix.WR_TAG_CTX, machine=__write_tag_reply() )
 
 def __write_frag():
-    """Write Tag Fragmented Service"""
+    """Write Tag Fragmented Service: the type, number of elements, byte offset, and data."""
     context			= 'write_frag'
-    srvc			= USINT(		  	context='service' )
-    srvc[True]		= path	= EPATH(			context='path' )
-    path[True]		= dtyp	= UINT(		'type',     	context=context, extension='.type' )
+    dtyp			= UINT(		'type',     	context=context, extension='.type' )
 
     # We have to decide (below) whether to insert parsing the .structure_tag, before elements
     delm			= UINT(		'elements', 	context=context, extension='.elements' )
@@ -776,9 +761,9 @@ def __write_frag():
                                             STRUCT.tag_type != data['.'.join((path, context, 'type' ))])
     dtyp[None]		= strt	= STRUCT(	limit=2,    	context=context )
     strt[None]			= delm
-    return srvc
-Logix.register_service_parser( number=Logix.WR_FRG_REQ, name=Logix.WR_FRG_NAM,
-                               short=Logix.WR_FRG_CTX, machine=__write_frag() )
+    return dtyp
+Logix.register_specific_service_parser( number=Logix.WR_FRG_REQ, name=Logix.WR_FRG_NAM,
+                               short=Logix.WR_FRG_CTX, machine=__write_frag(), default=True )
 
 def __write_frag_reply():
     """Write Tag Fragmented Service (reply)"""

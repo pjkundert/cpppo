@@ -154,7 +154,12 @@ figures that ditaa can render, and compare.
 * Tasks
 ** DONE #126 merged
 ** DONE Re-review after 5.9.0; branch =feature-class-service-parsing=
-** TODO Class registration and choice; =lookup_routed=; =service_name=; move the registrations
+** DONE Class registration and choice; =lookup_routed=; =service_name=; move the registrations
+Throughput unchanged (Read Tag 1045-1057 TPS vs 1053), so the parse-time route isn't cached.
+Found on the way: =Logix.produce= (and HART's) took any request with code 0x4C as a Read Tag, so a
+generic Service Code request to another class couldn't be sent; HART's Init produced the wrong
+code; and an unconnected request to an unknown Tag failed its whole SendRRData (encapsulation
+status 0x08), where a connected one gets CIP status 0x05.
 ** TODO Tests: Read Tag and Read Template, and a conflicting class's 0x4C, in one Multiple Service
 Packet, connected and unconnected; unknown tag status; throughput
 ** TODO Document the CIP structure and cpppo's request flow, with diagrams

@@ -349,9 +349,7 @@ class HART( Message_Router ):
             # Read Tag Fragmented that returns a subset of the requested data.
             log.normal( "%r Service 0x%02x %s failed with Exception: %s\nRequest: %s\n%s", self,
                          data.service if 'service' in data else 0,
-                         ( self.service[data.service]
-                           if 'service' in data and data.service in self.service
-                           else "(Unknown)"), exc, enip_format( data ),
+                         self.service_name( data.get( 'service' )), exc, enip_format( data ),
                          ( '' if log.getEffectiveLevel() >= logging.NORMAL
                            else ''.join( traceback.format_exception( *sys.exc_info() ))))
             assert data.status, \
@@ -362,9 +360,7 @@ class HART( Message_Router ):
         if log.isEnabledFor( logging.DETAIL ):
             log.detail( "%s Response: Service 0x%02x %s %s", self,
                         data.service if 'service' in data else 0,
-                        ( self.service[data.service]
-                          if 'service' in data and data.service in self.service
-                          else "(Unknown)"), enip_format( data ))
+                        self.service_name( data.get( 'service' )), enip_format( data ))
         data.input		= bytearray( self.produce( data ))
         return True
 
@@ -435,14 +431,16 @@ class HART( Message_Router ):
         return result
 
 
+# The HART Object's object class specific services: the data following the request's service code
+# and path (see Object.register_specific_service_parser).
+
 def __read_var():
-    srvc			= USINT(		  	context='service' )
-    srvc[True]		= path	= EPATH(			context='path')
-    path[None]		= mark	= octets_noop(			context=HART.RD_VAR_CTX,
+    """Read Dynamic Variable: no data; marks .read_var."""
+    mark			= octets_noop(			context=HART.RD_VAR_CTX,
                                                 terminal=True )
     mark.initial[None]		= move_if( 	'mark',		initializer=True )
-    return srvc
-HART.register_service_parser( number=HART.RD_VAR_REQ, name=HART.RD_VAR_NAM,
+    return mark
+HART.register_specific_service_parser( number=HART.RD_VAR_REQ, name=HART.RD_VAR_NAM,
                                short=HART.RD_VAR_CTX, machine=__read_var() )
 
 def __read_var_reply():
@@ -521,9 +519,7 @@ def __init():
     Implements the short format (Service Code 0x4E), not the CIP MSG Long Format (Service Code 0x5B, 0x5F).
     
     """
-    srvc			= USINT(		  	context='service' )
-    srvc[True]		= path	= EPATH(			context='path')
-    path[True]		= hcmd	= USINT( 'command',		context=HART.PT_INI_CTX, extension='.command' )
+    hcmd			= USINT( 'command',		context=HART.PT_INI_CTX, extension='.command' )
     hcmd[True]		= hsiz	= USINT( 'command_size',	context=HART.PT_INI_CTX, extension='.command_size' )
     # Should match '.command_size', but not checked
     hsiz[True]			= typed_data( 			context=HART.PT_INI_CTX, extension='.command_data',
@@ -531,8 +527,8 @@ def __init():
                                                 terminal=True )
     hsiz[None]			= octets_noop(	'nodata',
                                                 terminal=True )
-    return srvc
-HART.register_service_parser( number=HART.PT_INI_REQ, name=HART.PT_INI_NAM,
+    return hcmd
+HART.register_specific_service_parser( number=HART.PT_INI_REQ, name=HART.PT_INI_NAM,
                                short=HART.PT_INI_CTX, machine=__init() )
 
 def __init_reply():
@@ -551,12 +547,10 @@ HART.register_service_parser( number=HART.PT_INI_RPY, name=HART.PT_INI_NAM + " R
                                short=HART.PT_INI_CTX, machine=__init_reply() )
 
 def __query():
-    srvc			= USINT(		  	context='service' )
-    srvc[True]		= path	= EPATH(			context='path')
-    path[True]			= USINT( 'handle',		context=HART.PT_QRY_CTX, extension='.handle',
+    """Pass-through Query: the handle."""
+    return USINT( 'handle',		context=HART.PT_QRY_CTX, extension='.handle',
                                          terminal=True )
-    return srvc
-HART.register_service_parser( number=HART.PT_QRY_REQ, name=HART.PT_QRY_NAM,
+HART.register_specific_service_parser( number=HART.PT_QRY_REQ, name=HART.PT_QRY_NAM,
                                short=HART.PT_QRY_CTX, machine=__query() )
 
 def __query_reply():

@@ -75,8 +75,7 @@ import zlib
 from ...dotdict import dotdict
 from . import device, parser
 from .device import Object
-from .parser import ( USINT, UINT, EPATH, LOGIX_STRING, octets_encode, move_if, octets_noop, status )
-from ...automata import dfa, state
+from .parser import ( USINT, UINT, UDINT, LOGIX_STRING, octets_encode, status )
 
 log				= logging.getLogger( "enip.tag" )
 
@@ -420,8 +419,8 @@ class Template( Object ):
     """The Logix Template Object (Class 0x6C).  Its class instance (0) answers Get_Attribute_List and
     Read Template for every structure; the instances are the templates, not Objects.  A request to an
     instance that does exist as an Object (eg. a Tag placed at @0x6C/5/1) is routed to it, as usual.
-    Read Template shares service code 0x4C with Read Tag; logix's Read Tag parser parses a request to
-    this class as Read Template, into .read_template.offset/.count."""
+    Read Template shares service code 0x4C with Read Tag: a request routed to this class is parsed
+    with its grammar, into .read_template.offset/.count."""
     class_id			= 0x6C
 
     RD_TPL_NAM			= "Read Template"
@@ -552,25 +551,18 @@ def _read_template( data, tags ):
     return ( PARTIAL_TRANSFER if offset + len( part ) < end else SUCCESS ),part
 
 
-def __get_instance_attribute_list():
-    """Get_Instance_Attribute_List: a UINT count, then that many UINT Attribute IDs, into a list."""
-    ctx				= Symbol.GI_LST_CTX
-    srvc			= USINT(		 	context='service' )
-    srvc[True]		= path	= EPATH(			context='path' )
-    path[True]		= numr	= UINT(		'number',	context=ctx, extension='.number' )
+# The Symbol and Template Objects' object class specific services: the data following the request's
+# service code and path (see Object.register_specific_service_parser).
 
-    att_			= UINT(		'attr',		context=ctx, extension='.UINT' )
-    att_[None]			= move_if( 	'attr',		source='.'+ctx+'.UINT',
-                                        destination=ctx+'.attributes', initializer=lambda **kwds: [] )
-    att_[None]			= state(	'attr',
-                                                terminal=True )
-    numr[True]		= atts	= dfa(		'attributes',
-                                                initial=att_,	repeat='.'+ctx+'.number' )
-    atts[None]		= done	= octets_noop(	'done',
-                                                terminal=True )
-    done.initial[None]		= move_if(	'move',		source='.'+ctx+'.attributes',
-                                                destination=ctx, initializer=lambda **kwds: [] )
-    return srvc
+# Get_Instance_Attribute_List: a UINT count, then that many UINT Attribute IDs, into a list.
+Symbol.register_specific_service_parser( number=Symbol.GI_LST_REQ, name=Symbol.GI_LST_NAM,
+                                short=Symbol.GI_LST_CTX, machine=device.attribute_list( Symbol.GI_LST_CTX ))
 
-Symbol.register_service_parser( number=Symbol.GI_LST_REQ, name=Symbol.GI_LST_NAM,
-                                short=Symbol.GI_LST_CTX, machine=__get_instance_attribute_list() )
+def __read_template():
+    """Read Template: a UDINT byte offset, and a UINT byte count."""
+    offs			= UDINT(	'offset',	context=Template.RD_TPL_CTX, extension='.offset' )
+    offs[True]			= UINT(		'count',	context=Template.RD_TPL_CTX, extension='.count',
+                                        terminal=True )
+    return offs
+Template.register_specific_service_parser( number=Template.RD_TPL_REQ, name=Template.RD_TPL_NAM,
+                                short=Template.RD_TPL_CTX, machine=__read_template() )
