@@ -1,0 +1,162 @@
+#+TITLE: Class-aware CIP service parsing
+#+STARTUP: content
+#+TODO: TODO NEXT WAIT | DONE DROP
+
+[[file:../README-WIP.org][Index]]. Our own work, on branch =feature-class-service-parsing=; no PR yet
+(rename this file to =PR<N>.org= when one is opened). Decided 2026-12-19, and re-reviewed against
+master after 5.9.0 the same day (see [[*Re-review after 5.9.0][Re-review after 5.9.0]]).
+
+* The CIP model
+Every CIP request is a service code (USINT), then a request path (EPATH: class/instance/attribute
+segments, or a symbolic tag), then data whose grammar depends on the service. A reply is the
+service code | 0x80, a reserved byte, a status, then data; it carries no path.
+
+Service codes below 0x4B are mostly the common services (Get Attributes All 0x01, Get Attribute
+List 0x03, Multiple Service Packet 0x0A, Get/Set Attribute Single 0x0E/0x10, ...), meaning the
+same thing for every class. Codes 0x4B-0x63 are object class specific: their meaning depends on
+the class the path addresses. (Check the exact ranges against CIP Vol 1 before citing them in
+code.)
+
+* The problem
+cpppo keys request grammars by service code alone, in one table shared by every class:
+- =Object.service=, =Object.transit= and =Object.parser= (device.py:831-836). Every subclass
+  registers into them (=register_service_parser=, device.py:921-938, which asserts on duplicate
+  codes). =Logix= has no table of its own; only =Connection_Manager= does (device.py:2034-2037).
+- Requests are often parsed before they are routed. A connected request (Connection Manager with
+  a =targetpath=) and each request in a Multiple Service Packet (=state_multiple_service= closure)
+  are parsed by the Message Router's parser. Only the unconnected send parses the service and
+  path first (=parser_service_path=), routes, then parses with =target.parser=, which is the same
+  shared table anyway.
+- Replies share the table too (eg. 0xCC is both Read Tag Reply and Read Template Reply). The
+  client parses replies with one global dialect (client.py:504-517, 681; Logix by default).
+
+The collisions so far, each worked around differently:
+| Code | Meanings                                         | Workaround                                                |
+|------+--------------------------------------------------+-----------------------------------------------------------|
+| 0x52 | Unconnected Send (Conn. Mgr.); Read Tag Fragmented (Logix) | =Connection_Manager= has its own table                 |
+| 0x4C | Read Tag (Logix); HART Read Additional Status; Read Template (0x6C) | HART doesn't register it (hart.py:115-119); #126 adds a =decide= in the Read Tag parser (logix.py:579 in the PR) |
+| 0x4D | Write Tag (Logix); HART Get Device Info          | HART doesn't register it                                  |
+| 0x4B | HART Read Dynamic Variable; Execute PCCC (0x67)  | #124 swaps the parser in and out of the shared table      |
+
+* Decision: choose the data grammar by (service, class) after parsing the path
+The path always precedes the data. So the shared parser parses the service and the path the same
+way for every request, then chooses the data grammar by the service code and the class of the
+object the path addresses:
+- Common services stay global, as now.
+- A class registers its own grammar for a class-specific code, eg.
+  =Template.register_service_parser( number=0x4C, ... )= registers under (0x6C, 0x4C). The
+  existing registrations (Logix's 0x4C...) become the defaults for their codes.
+- The class comes from the same routing as dispatch: =lookup_class_routed= (virtual instances,
+  eg. Symbol and Template), then =resolve()= / =lookup()= (tags and numeric paths).
+- This changes only the grammar choice inside the parser. The connected, unconnected and Multiple
+  Service plumbing, and the =dfa_post= closure and lock machinery, stay as they are.
+
+Rejected alternatives:
+- *Per-class DFA tables, with route-then-parse at each call site* (connected, Multiple Service,
+  unconnected). Three call sites, and it changes the Multiple Service Packet closure and its
+  re-entrant parser locking (=dfa_post=), the most delicate code here.
+- *Materializing an Object per Symbol or Template instance* (#123, #122). Every tag added and
+  every =lookup_reset()= must keep them in step, and Get_Instance_Attribute_List (0x55, "list
+  from instance N on") must be answered for any N, existing or not, which needs the class anyway.
+
+Why after #126: =lookup_class_routed= is the routing half of this design, and stays. #126's
+=decide= in the Read Tag parser is the only stopgap, in one place, and becomes the first case this
+replaces. #126 brings the first real, tested collision (Read Tag vs Read Template, with pylogix
+tests) to design against and to guard the change; it also fixes a tag-corrupting STRUCT write bug
+on master.
+
+* Details to settle
+- *Grammar split.* Each contested service's machine parses service, path and data together (eg.
+  =__read_tag=, logix.py:563-569). Split them into a common service+path prefix and per-class data
+  machines, joined by one =decide= on the routed class.
+- *Routing twice.* Resolving the path while parsing, then again in =route()=, costs a second
+  lookup per request. Keep the parse-time result in the request (eg. =data.route=) and reuse it in
+  =route()= and the Connection Manager. Measure with =server/logix_test.py::test_logix_performance=.
+- *Unresolvable paths* (eg. an unknown tag) fall back to the default grammar, so the request still
+  parses and gets a proper error status, as =route(..., fail=ROUTE_FALSE)= allows now.
+- *class_routed semantics.* Per service: 0x55 always goes to the class (it is class-level);
+  instance services (0x4C/0x03 on =@0x6C/n=) go to the class only when no Object exists there.
+- *Python 2.7.* No =__init_subclass__=; keep registration explicit.
+- *Replies.* The server produces replies, never parses them. A client must choose a reply's
+  grammar from its request's class; replace the global dialect for class-specific codes when a
+  cpppo client first needs it (eg. reading Templates or PCCC files).
+- *0x52.* Leave the Connection Manager's own table alone; it works.
+
+* Follow-ups this enables
+- #124: =PCCC_Object= registers its own 0x4B; drop =register_parsers()= / =restore_parsers()=.
+- HART can register 0x4C and 0x4D (Read Additional Status, Get Device Info) and coexist with Logix.
+- #126's =decide= in the Read Tag parser becomes a Template registration.
+
+* Tests to add
+- A Read Tag and a Read Template in one Multiple Service Packet, connected and unconnected.
+- HART and Logix in one server; PCCC and HART in one server.
+- An unknown tag still gets its error status; throughput unchanged.
+
+* Re-review after 5.9.0
+The decision stands; this refines how the grammar is chosen.
+
+- *The stopgap works at every parse site.* #126's =decide= in =__read_tag= (logix.py:642) chooses
+  Read Template's offset and count after the path when the request routes to the Template class.
+  It sits in the shared parser, so it already runs for unconnected and connected requests and for
+  each request in a Multiple Service Packet, without touching =state_multiple_service= or the
+  =dfa_post= locking. pylogix's tag list tests exercise it.
+- *Key the grammar by the routed Object's Python class, not its CIP class number.* Tags can live at
+  any class number: =setup_tag= derives an Object for a tag at an unknown class (eg. =@0x93/3/10=)
+  from the Message Router's Python class (Logix), and it must keep Logix's Read Tag. HART has two
+  classes: =HART_Data(Logix)= at 0xF35D needs Read Tag, HART at 0x35D its own 0x4C. So a request is
+  parsed with the grammar of the most specific class, in the method resolution order of the routed
+  Object's class, that registered one for its service code. Subclasses inherit their base's.
+- *Fallback.* A path that doesn't route (eg. an unknown tag), or routes to an Object whose classes
+  registered no grammar for the code, is parsed as the Message Router (@2/1, eg. Logix) would parse
+  it, or the client's =device.dialect= where there is no Message Router; else with the first
+  grammar registered. The parse follows dispatch: the Message Router returns the error status, as
+  now. Registration order alone can't be the default: logix imports taglist before it registers
+  Read Tag, so Template would register 0x4C first.
+- *Uncontested codes cost nothing.* With one grammar registered for a code, it is used without
+  routing, as now. Routing at parse time happens only for contested codes (0x4C: Read Tag and Read
+  Template).
+- *Replies stay global.* They carry no path; the server never parses them. Since #130 the client
+  pairs each reply with its request, so a reply's grammar could follow its request's class later,
+  when a cpppo client needs it (reading Templates; #124's Execute PCCC Reply 0xCB, which collides
+  with HART's Read Dynamic Variable Reply).
+- *Lazy parsing rejected again.* Parsing only the service and path, and letting the target parse
+  its data at dispatch, avoids parse-time routing, but parser tests, logging and tools assume a
+  request parses completely, and malformed data would surface at dispatch with other statuses.
+
+** Settled details
+- *API.* =register_service_parser= is unchanged: whole machines for common services and replies.
+  A new =register_specific_service_parser( number, name, short, machine )= registers an object
+  class specific service of the class it is called on; =machine= parses only the data after the
+  service code and path. The first registration for a code installs one shared machine (service
+  code, EPATH, then a =decide= that picks the class's data machine).
+- *Routing.* One =lookup_routed( path, service )= (=lookup_class_routed=, else =resolve()= and
+  =lookup()=) replaces the copies in =Message_Router.route=, the Connection Manager and the
+  parse-time choice.
+- *Service names.* Logging looks names up by code in one shared table, where 0x4C can name only one
+  service. A =service_name( code )= method answers per class, and replaces the repeated
+  "=self.service[...] if ... else '(Unknown)'=" expressions.
+- *Moved to class registration:* Logix's Read/Write Tag [Fragmented] (0x4C, 0x4D, 0x52, 0x53),
+  Template's Read Template (0x4C), Symbol's Get Instance Attribute List (0x55), and HART's 0x4B,
+  0x4E, 0x4F.
+- *Performance.* The throughput test is =server/logix_test.py::test_logix_performance= (Read Tag
+  Fragmented, uncontested). Baseline on the Mac, CPython 3.13, parse and process with no network,
+  best of 5 x 500: Read Tag (10 INTs) 1053 TPS; Read Tag Fragmented (200 INTs) 117 TPS. Cache the
+  parse-time route for =route()= only if Read Tag measurably slows.
+- *0x52.* The Connection Manager keeps its own table (Unconnected Send vs Read Tag Fragmented).
+
+** Documentation
+CIP is hard to learn and cpppo's flow through it is spread across modules, so this work also
+documents the structure: the layers of an EtherNet/IP CIP request (encapsulation, CPF, Unconnected
+or Connected Send, Message Router request, Multiple Service Packet), the object model and service
+code ranges, and where each is parsed, routed and answered in cpppo, with diagrams. Try ASCII
+figures that ditaa can render, and compare.
+
+* Tasks
+** DONE #126 merged
+** DONE Re-review after 5.9.0; branch =feature-class-service-parsing=
+** TODO Class registration and choice; =lookup_routed=; =service_name=; move the registrations
+** TODO Tests: Read Tag and Read Template, and a conflicting class's 0x4C, in one Multiple Service
+Packet, connected and unconnected; unknown tag status; throughput
+** TODO Document the CIP structure and cpppo's request flow, with diagrams
+** TODO =make nix-grid=; PR; merge
+** TODO Rebase #124 onto it (or ask Bruno to)
