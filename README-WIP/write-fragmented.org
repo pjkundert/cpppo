@@ -85,7 +85,14 @@ fragment may begin and end mid-element. Line numbers are as of =feature-logix-ta
   pycomm3 =xfail= on =feature-logix-program-name= then passes (check when that branch merges).
 
 * Tasks
-** TODO The failing tests
-** TODO The parse limit, and the merge for atomic types
+** DONE The failing tests: =server/enip/logix_write_test.py= (6); all fail before the change (4
+   drop the connection, "no progress"; the mid-element one reads =[0x11111111, 0x11111111, 0, 0]=)
+** DONE The parse limit (=whole_elements= in =__write_frag=), and =Logix.write_elements=
+   (generalized from =struct_write_elements=): =02440a5=
+** DONE pycomm3 confirms: a throwaway merge into =feature-logix-program-name= (on the test host,
+   not kept) turns =test_pycomm3_writes_a_large_dint_array_in_fragments= into XPASS(strict).
+   Remove its =xfail= when that branch is brought up to date with master; the merge conflicts
+   in =Logix.request= (resolve: =write_elements= for STRUCT or Write Tag Fragmented, then that
+   branch's =elif= trimming a plain Write Tag).
 ** TODO =make nix-grid=; =make nix-test-readme=
 ** TODO Our PR; merge; then the 5.9.0 release (ask first)
