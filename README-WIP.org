@@ -33,6 +33,13 @@ summary lines here. Two branches that each add an item at the same place will co
 None.
 
 * Done
+** DONE Write Tag Fragmented within elements of atomic arrays
+[[file:README-WIP/write-fragmented.org][Detail]]. Our PR #131. A fragment of an atomic array may
+begin and end within elements (pycomm3 cuts large writes at its connection size): its exact
+bytes are merged into the elements they cover, as for STRUCTs (=Logix.write_elements=). Before,
+one ending within an element dropped the connection, and one beginning within an element was
+written an element early. Merged with =--no-ff=.
+
 ** DONE Issues #78 and #32: replies paired with the wrong request
 [[file:README-WIP/IS078.org][Detail]]. Our PR #130. Each reply is paired with its request by its
 sender context (now unique on the session), or on a Class 3 connection by its sequence count,
