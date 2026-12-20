@@ -684,6 +684,7 @@ class Attribute( object ):
     """
     MASK_GA_SNG			= 1 << 0
     MASK_GA_ALL			= 1 << 1
+    MASK_SA_ALL			= 1 << 2	# Not settable by Set Attributes All
 
     def __init__( self, name, type_cls, default=0, error=0x00, mask=0 ):
         self.name		= name
@@ -758,6 +759,36 @@ class Attribute( object ):
             self.value		= value
         else:
             self.value[key] 	= value
+
+    def parse( self, source ):
+        """Parse the next len( self ) elements from the (peekable) source of octets, with the Attribute's
+        own .parser, so that any type works (including variable-sized SSTRING and STRING).  Returns
+        the list of values, ready to assign to self[:], or None if the source ran out of data.  The
+        Attribute is not changed.
+
+        """
+        values			= []
+        for _ in range( len( self )):
+            data		= dotdict()
+            final		= None
+            with self.parser as machine:
+                try:
+                    with contextlib.closing( machine.run( source=source, data=data )) as engine:
+                        for m,final in engine:
+                            pass
+                except Exception:
+                    if source.peek() is None:	# Ran out of data in mid-value
+                        return None
+                    raise
+                if final is None or not final.terminal:
+                    return None
+                value		= data[machine.context()]
+            if isinstance( value, dict ):		# A STRUCT; SSTRING, STRING
+                if len( value['string'] ) != value['length']:
+                    return None			# A string cut short
+                value		= value['string']
+            values.append( value )
+        return values
 
     def produce( self, start=0, stop=None ):
         """Output the binary rendering of the current value, using enip type_cls instance configured,
@@ -1210,6 +1241,28 @@ class Object( object ):
     def __repr__( self ):
         return "(0x%02x,%3d) %s" % ( self.class_id, self.instance_id, self )
 
+    @staticmethod
+    def parse_attributes( data, atts, octets ):
+        """Parse the octets as the values of each of the Attributes in atts, in order, and return a list of
+        (attribute, values).  Nothing is assigned; the caller assigns only once every value has parsed.
+        Sets data.status for the failure: 0x13 (Not enough data), 0x15 (Too much data), or 0x09
+        (Invalid attribute value) if the data doesn't parse.
+
+        """
+        source			= peekable( bytes( bytearray( octets )))
+        parsed			= []
+        for att in atts:
+            data.status		= 0x09
+            values		= att.parse( source )
+            if values is None:
+                data.status	= 0x13
+                raise ValueError( "Not enough data for Attribute %s" % ( att.name ))
+            parsed.append( ( att, values ))
+        if source.peek() is not None:
+            data.status		= 0x15
+            raise ValueError( "Too much data for Attributes" )
+        return parsed
+
     def request( self, data, addr=None ):
         """Handle a request, converting it into a response.  Must be a dotdict data artifact such as is
         produced by the Object's parser.  For example, a request data containing either of the
@@ -1277,37 +1330,22 @@ class Object( object ):
                 data.get_attributes_all.data = [
                     b if type( b ) is int else ord( b ) for b in result ]
             elif data.service == self.SA_ALL_RPY:
-                # Set Attributes All.  Convert unsigned ints to bytes, parse appropriate
-                # elements using the Attribute's .parser, and assign.  Must produce exactly the
-                # correct number of bytes to fully populate the Attributes.
-                
-                a_id = 1
-                sum_siz = 0
+                # Set Attributes All.  The data holds the values of each of the attributes that Get
+                # Attributes All returns, in order, except those that are not settable.
+                a_id		= 1
+                atts		= []
                 while str(a_id) in self.attribute:
-                
-                    att = self.attribute[str(a_id)]
-                    att_siz = att.parser.struct_calcsize * len(att)
-                    sum_siz += att_siz
-                    a_id += 1
-
-                assert 'set_attributes_all.data' in data and len(data.set_attributes_all.data) == sum_siz, \
-                        "Expected %d total bytes in .set_attributes_all.data" % (sum_siz,)
-
-                a_id = 1
-                data_ptr = 0
-                while str(a_id) in self.attribute:
-
-                    att = self.attribute[str(a_id)]
-                    siz = att.parser.struct_calcsize
-                    att_siz = siz * len(att)
-                    fmt     = att.parser.struct_format
-                    buf = bytearray( data.set_attributes_all.data[data_ptr:data_ptr + att_siz] )
-                    val = [struct.unpack( fmt, buf[i:i+siz] )[0]
-                                    for i in range(0, len(buf), siz) ]
-                    att[:]  = val
-                    a_id += 1
-                    data_ptr += att_siz
-                    
+                    att		= self.attribute[str(a_id)]
+                    if not att.mask & ( Attribute.MASK_GA_ALL | Attribute.MASK_SA_ALL ):
+                        atts.append( att )
+                    a_id       += 1
+                data.status	= 0x0E		# Attribute not settable
+                if not atts:
+                    raise ValueError( "No Attributes settable by Set Attributes All request" )
+                octets		= data.get( self.SA_ALL_CTX, {} ).get( 'data', [] )
+                parsed		= self.parse_attributes( data, atts, octets )
+                for att,values in parsed:	# All parsed OK; now assign
+                    att[:]	= values
             elif data.service == self.GA_LST_RPY:
                 # Get Attribute List.  Collect up the bytes representing the attributes.  Converts a
                 # placehold .get_attribute_list = [<attribute>,...] list of attribute numbers with
@@ -1339,19 +1377,12 @@ class Object( object ):
                     data.get_attribute_single.data = [
                         b if type( b ) is int else ord( b ) for b in result ]
                 else:
-                    # Set Attribute Single.  Convert unsigned ints to bytes, parse appropriate
-                    # elements using the Attribute's .parser, and assign.  Must produce exactly the
-                    # correct number of elements to fully populate the Attribute.
+                    # Set Attribute Single.  Parse the octets with the Attribute's own parser; must
+                    # produce exactly the correct number of elements to fully populate it.
                     att		= self.attribute[str(a_id)]
-                    siz		= att.parser.struct_calcsize
-                    assert 'set_attribute_single.data' in data and len( data.set_attribute_single.data ) == siz * len( att ), \
-                        "Expected %d bytes in .set_attribute_single.data to satisfy %d x %d-byte %s values" % (
-                            siz * len( att ), len( att ), siz, att.parser.__class__.__name__ )
-                    fmt		= att.parser.struct_format
-                    buf		= bytearray( data.set_attribute_single.data )
-                    val		= [ struct.unpack( fmt, buf[i:i+siz] )[0]
-                                    for i in range( 0, len(buf), siz ) ]
-                    att[:]	= val
+                    octets	= data.get( self.SA_SNG_CTX, {} ).get( 'data', [] )
+                    for att,values in self.parse_attributes( data, [ att ], octets ):
+                        att[:]	= values
             else:
                 raise RequestUnrecognized( "Unrecognized Service Reply" )
             data.status		= 0x00
