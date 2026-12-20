@@ -33,7 +33,11 @@ summary lines here. Two branches that each add an item at the same place will co
 ** NEXT Release 5.9.0
 Branch =release/v5.9.0=: =version.py=, and README.txt and README.pdf exported from README.org
 by the new =make nix-docs= (batch Emacs and LaTeX in the flake's =docs= shell; no code blocks
-run), which reproduces 5.8.0's README.txt from its README.org exactly. Our PR, then merge with =--no-ff=; then tag =v5.9.0=
+run), which reproduces 5.8.0's README.txt from its README.org exactly.
+Also: the PyPI summary, Markdown description, keywords, classifiers and project links, with the
+license as =GPL-3.0-or-later OR LicenseRef-Cpppo-Commercial=; LICENSE and README.org state the
+dual license consistently; and BOOL parsing (=bool_validate=, typed_data's per-type parsers) is
+rewritten. Our PR, then merge with =--no-ff=; then tag =v5.9.0=
 on the merge, which publishes to PyPI (ask first).
 
 * Done
