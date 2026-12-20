@@ -14,6 +14,7 @@ Table of Contents
 .. 1. Installing
 ..... 1. Installing from source
 ..... 2. Development and testing
+.. 2. Licensing
 2. Protocols
 .. 1. EtherNet/IP CIP Controller Communications Simulator/Client
 ..... 1. EtherNet/IP Controller Communications Simulator
@@ -128,6 +129,28 @@ Table of Contents
 
 
 [the development guide] <file:CLAUDE.md>
+
+
+1.2 Licensing
+─────────────
+
+  Cpppo is free software: you may use, modify and distribute it under
+  the GNU General Public License, version 3 or (at your option) any
+  later version; see `LICENSE' and `COPYING'.  The GPL's conditions
+  apply when you distribute Cpppo, or software that includes it: that
+  software must also be licensed under the GPL, with its source code.
+  Using Cpppo within your organization, or communicating with a Cpppo
+  server (eg. testing an HMI against its Logix simulator), does not
+  require this.
+
+  If you distribute a product that includes Cpppo and need to keep your
+  own source code private, a commercial license is available from
+  Dominion Research & Development Corp.; see [Cpppo EtherNet/IP CIP for
+  Python].
+
+
+[Cpppo EtherNet/IP CIP for Python]
+<https://dominionrnd.com/products/6-cpppo-enip-api/>
 
 
 2 Protocols
