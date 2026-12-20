@@ -160,8 +160,16 @@ Found on the way: =Logix.produce= (and HART's) took any request with code 0x4C a
 generic Service Code request to another class couldn't be sent; HART's Init produced the wrong
 code; and an unconnected request to an unknown Tag failed its whole SendRRData (encapsulation
 status 0x08), where a connected one gets CIP status 0x05.
-** TODO Tests: Read Tag and Read Template, and a conflicting class's 0x4C, in one Multiple Service
+** DONE Tests: Read Tag and Read Template, and a conflicting class's 0x4C, in one Multiple Service
 Packet, connected and unconnected; unknown tag status; throughput
-** TODO Document the CIP structure and cpppo's request flow, with diagrams
-** TODO =make nix-grid=; PR; merge
+=server/enip/specific_service_test.py=: a test class (=Gauge=, 0x370) whose 0x4C takes a USINT, and
+a subclass; parsing by class, service names, and Read Tag, Read Template (past its end: 0xFF/0x2105)
+and both Gauges, plus an unknown Tag (0x05), each alone and in one Multiple Service Packet, by
+Unconnected Send and connected. =make nix-grid= at =7df950b=: py27 158 passed, py311-py314 164.
+** NEXT Document the CIP structure and cpppo's request flow, with diagrams
+Draft =server/enip/README.org= (uncommitted, for review): the layers, annotated bytes captured
+from cpppo's client and simulator, objects/paths/service code ranges (checked against CIP Vol. 1
+Appendix A), the request flow, the parser, decisions, adding a class. Four ASCII figures written
+for ditaa (no =:= or =*=, which ditaa takes as line markup); rendered PNGs to compare.
+** TODO PR; merge
 ** TODO Rebase #124 onto it (or ask Bruno to)
