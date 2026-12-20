@@ -25,7 +25,11 @@ log				= logging.getLogger( "dev.test" )
 @contextlib.contextmanager
 def simulator( *tags, **kwds ):
     """Run an EtherNet/IP Logix simulator serving the tags on a free loopback port, in a thread.
-    Yields its (host, port).  Resets cpppo's CIP Objects and Tags afterwards, for the next test."""
+    Yields its (host, port).  Resets cpppo's CIP Objects and Tags before (another test may have left
+    some), and afterwards, for the next test."""
+    device.lookup_reset()
+    logix.setup_reset()
+    dict.clear( main.tags )
     control			= apidict( 5.0, {'done': False} )
     server			= threading.Thread( target=main.main, kwargs=dict(
         kwds,
