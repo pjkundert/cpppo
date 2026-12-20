@@ -783,7 +783,7 @@ class Attribute( object ):
                 if final is None or not final.terminal:
                     return None
                 value		= data[machine.context()]
-            if isinstance( value, dict ):		# A STRUCT; SSTRING, STRING
+            if isinstance( value, dict ):		# SSTRING, STRING: .length, .string
                 if len( value['string'] ) != value['length']:
                     return None			# A string cut short
                 value		= value['string']
@@ -1133,10 +1133,10 @@ class Object( object ):
     GA_ALL_REQ			= 0x01
     GA_ALL_RPY			= GA_ALL_REQ | 0x80
 
-    SA_ALL_NAM          = "Set Attributes All"
-    SA_ALL_CTX          = "set_attributes_all"
-    SA_ALL_REQ          = 0x02
-    SA_ALL_RPY          = SA_ALL_REQ | 0x80
+    SA_ALL_NAM			= "Set Attributes All"
+    SA_ALL_CTX			= "set_attributes_all"
+    SA_ALL_REQ			= 0x02
+    SA_ALL_RPY			= SA_ALL_REQ | 0x80
 
     GA_LST_NAM			= "Get Attribute List"
     GA_LST_CTX			= "get_attribute_list"
@@ -1468,9 +1468,9 @@ class Object( object ):
             result	       += EPATH.produce(	data.path )
         elif cls.SA_ALL_CTX in data and data.setdefault( 'service', cls.SA_ALL_REQ ) == cls.SA_ALL_REQ:
             # Set Attributes All
-            result         += USINT.produce(    data.service )
-            result         += EPATH.produce(    data.path )
-            result         += typed_data.produce(   data.set_attributes_all,
+            result	       += USINT.produce(	data.service )
+            result	       += EPATH.produce(	data.path )
+            result	       += typed_data.produce( 	data.set_attributes_all,
                                                         tag_type=USINT.tag_type )
         elif cls.GA_SNG_CTX in data and data.setdefault( 'service', cls.GA_SNG_REQ ) == cls.GA_SNG_REQ:
             # Get Attribute Single
@@ -1498,11 +1498,10 @@ class Object( object ):
                 result	       += typed_data.produce( 	data.get_attributes_all,
                                                         tag_type=USINT.tag_type )
         elif data.get( 'service' ) == cls.SA_ALL_RPY:
-            # Set Attributes All Reply.
-            result         += USINT.produce(    data.service )
-            result         += b'\x00' # reserved
-            result         += status.produce(   data )
-
+            # Set Attributes All Reply
+            result	       += USINT.produce(	data.service )
+            result	       += b'\x00' # reserved
+            result	       += status.produce( 	data )
         elif data.get( 'service' ) == cls.GA_LST_RPY:
             # Get Attribute List Reply
             result	       += USINT.produce(	data.service )
@@ -1589,10 +1588,10 @@ def __get_attributes_all_reply():
 Object.register_service_parser( number=Object.GA_ALL_RPY, name=Object.GA_ALL_NAM + " Reply",
                                 short=Object.GA_ALL_CTX, machine=__get_attributes_all_reply() )
 
-def __set_attributes_all( ):
-    srvc            = USINT(            context='service' )
-    srvc[True]      = path  = EPATH(            context='path')
-    path[True]          = typed_data(           context=Object.SA_ALL_CTX,
+def __set_attributes_all():
+    srvc			= USINT(		 	context='service' )
+    srvc[True]		= path	= EPATH(			context='path')
+    path[True]			= typed_data( 			context=Object.SA_ALL_CTX,
                                                 tag_type=USINT.tag_type,
                                                 terminal=True )
     return srvc
@@ -1601,12 +1600,12 @@ Object.register_service_parser( number=Object.SA_ALL_REQ, name=Object.SA_ALL_NAM
                                 short=Object.SA_ALL_CTX, machine=__set_attributes_all() )
 
 def __set_attributes_all_reply():
-    srvc            = USINT(            context='service' )
-    srvc[True]      = rsvd  = octets_drop(  'reserved', repeat=1 )
-    rsvd[True]      = stts  = status()
-    stts[None]      = mark  = octets_noop(          context=Object.SA_ALL_CTX,
+    srvc			= USINT(		 	context='service' )
+    srvc[True]	 	= rsvd	= octets_drop(	'reserved',	repeat=1 )
+    rsvd[True]		= stts	= status()
+    stts[None]		= mark	= octets_noop(			context=Object.SA_ALL_CTX,
                                                 terminal=True )
-    mark.initial[None]      = move_if(  'mark',     initializer=True )
+    mark.initial[None]		= move_if( 	'mark',		initializer=True )
     return srvc
 
 Object.register_service_parser( number=Object.SA_ALL_RPY, name=Object.SA_ALL_NAM + " Reply",
