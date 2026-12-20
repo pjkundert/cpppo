@@ -30,13 +30,15 @@ edits only its own item, items stay separated by a blank line, and there are no 
 summary lines here. Two branches that each add an item at the same place will conflict; keep both.
 
 * Active
-** NEXT Class-aware CIP service parsing
+** NEXT Release 6.0.0: class-aware CIP service parsing
 [[file:README-WIP/CIP-service-parsing.org][Detail]]. Our own work, on =feature-class-service-parsing=.
 CIP service codes 0x4B-0x63 are object class specific, but every class registers into one shared
 service table, so two classes can't define the same code (Read Tag vs Read Template, HART vs
 Logix, HART vs PCCC in #124). A request's service code and path are parsed the same way for every
 request; then its data grammar is chosen by the class of the Object the path routes to. Also
-documents the CIP structure and cpppo's request flow, with diagrams.
+documents the CIP structure and cpppo's request flow, with figures (=server/enip/README.org=,
+exported by =make nix-docs=). Version 6.0.0, since it changes how CIP Objects register their
+services; the tag =v6.0.0= on the merge publishes to PyPI.
 
 * Done
 ** DONE Release 5.9.0

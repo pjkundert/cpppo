@@ -166,10 +166,11 @@ Packet, connected and unconnected; unknown tag status; throughput
 a subclass; parsing by class, service names, and Read Tag, Read Template (past its end: 0xFF/0x2105)
 and both Gauges, plus an unknown Tag (0x05), each alone and in one Multiple Service Packet, by
 Unconnected Send and connected. =make nix-grid= at =7df950b=: py27 158 passed, py311-py314 164.
-** NEXT Document the CIP structure and cpppo's request flow, with diagrams
-Draft =server/enip/README.org= (uncommitted, for review): the layers, annotated bytes captured
-from cpppo's client and simulator, objects/paths/service code ranges (checked against CIP Vol. 1
-Appendix A), the request flow, the parser, decisions, adding a class. Four ASCII figures written
-for ditaa (no =:= or =*=, which ditaa takes as line markup); rendered PNGs to compare.
-** TODO PR; merge
+** DONE Document the CIP structure and cpppo's request flow, with diagrams
+=server/enip/README.org=: the layers, annotated bytes captured from cpppo's client and simulator,
+objects/paths/service code ranges (checked against CIP Vol. 1 Appendix A), the request flow, the
+parser, decisions, adding a class, and the changes in 6.0. Four ASCII figures written for ditaa
+(no =:= or =*=, which ditaa takes as line markup), rendered into =server/enip/images/=. =make
+nix-docs= exports it beside README.org; the text exports show each figure's ASCII source.
+** NEXT Release 6.0.0: =version.py=; PR; GitHub CI; =make nix-grid=; merge =--no-ff=; tag =v6.0.0=
 ** TODO Rebase #124 onto it (or ask Bruno to)
