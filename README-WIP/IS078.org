@@ -28,6 +28,14 @@
    matches nothing in flight and is dropped, so it can't be paired with a later request. =proxy=
    still closes its gateway on errors, as before.
 
+3. A counterparty that doesn't return the key (decided 2026-12-19, at the PR's review): a reply
+   whose key was never sent is paired in order with the earliest request in flight of its kind,
+   as before; the keys of abandoned requests are remembered (the last 256), so a late reply is
+   still told apart and dropped. Class 3 sequence counts start at 1 and never send 0, so a
+   counterparty returning a constant 0 is detected. Pairing by order used to work on Class 3, so
+   this removes the one regression risk; for unconnected requests it's new (the old code required
+   the context back).
+
 * Evidence for the connected case
 A Logix doesn't echo the sender context on a Class 3 (Send Unit Data) reply (cpppo's own note,
 client.py, from 2020 hardware tests), so a connected reply is matched by the sequence count of
@@ -65,6 +73,11 @@ drop late replies to timed-out requests, as #32 needs.
 ** DONE The simulator fixture also resets before its test (=adff7b7=): run after
    =server/logix_test.py=, the tag list test found its leftover SCADA tag (also on master)
 ** DONE README.org: the pairing, =NoReplyError=, =proxy.read= closing its gateway (=cba980b=)
+** DONE Opened #130; linked from #78 and #32 (comments posted 2026-12-19)
+** DONE The in-order fallback (=3a8e416=): two tests blank the returned keys; both fail without it
+   (=NoReplyError=)
+** DONE =make nix-grid= at =3a8e416=: all pass (py27 145, py311-py314 151); README check passes.
+   GitHub CI on #130's first run (=15daa8d=) failed only the known Modbus timing flake (py313).
 ** DONE =make nix-grid= at =0331a16= (2026-12-19): all pass
 py27 143 passed, 10 skipped; py311-py314 149 passed, 11 skipped (6 more than master).
 =make TARGET=py313 nix-test-readme= passes (7 examples).
@@ -89,6 +102,10 @@ Changes:
   order, and drops replies to no request in flight. A request unanswered
   at the timeout raises client.NoReplyError, and a reply to another
   service raises client.ReplyError. The session stays usable.
+- A counterparty that doesn't return the sender context (or sequence
+  count) has its replies paired in order, as before; the keys of
+  abandoned requests are remembered, so their late replies are still
+  dropped. Class 3 sequence counts start at 1, never 0.
 - proxy.read, a generator, now closes its gateway when an exception is
   raised while iterating; @maintain_gateway's with statement exited
   before iteration began. Stopping early leaves the gateway open.
