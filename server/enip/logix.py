@@ -34,6 +34,7 @@ enip.logix	-- Implements a Logix-like PLC subset
 import contextlib
 import json
 import logging
+import struct
 import sys
 import threading
 import traceback
@@ -162,47 +163,71 @@ class Logix( Message_Router ):
     WR_FRG_REQ			= 0x53
     WR_FRG_RPY			= WR_FRG_REQ | 0x80
 
-    def struct_write_elements( self, attribute, data, context ):
-        """Turn a STRUCT Write Tag [Fragmented]'s raw data into the whole elements it covers, as the
-        records data[context].data, beginning at an element (at data[context].offset, if fragmented).
+    @staticmethod
+    def write_frag_data( data, context ):
+        """The data of a Write Tag Fragmented request of an atomic type: from its raw .input, the octets
+        after its service, path, type, elements and offset, including any part of an element at the
+        end, which its parse leaves out (see __write_frag).  Without the raw .input, the octets of
+        the elements parsed."""
+        if 'input' not in data:
+            return typed_data.produce( data[context].get( 'data', [] ), tag_type=data[context].type )
+        raw			= bytearray( octets_encode( data.input ))
+        return bytes( raw[1 + 1 + 2 * raw[1] + 2 + 2 + 4:] ) # service, path size, path, type, elements, offset
 
-        A STRUCT write carries the structure handle, and one run of raw data.  A Write Tag carries
-        all of its elements; a Write Tag Fragmented carries the bytes at its byte .offset, which may
-        begin and end anywhere within the elements (eg. pycomm3 splits a write at its connection
-        size).  So, merge the data into the elements it covers.  A Write Tag's data beyond its
-        elements is ignored, as a Controller does (pycomm3 sends its single Write Tag twice in a
-        row).  Raise an Exception with .status 0xFF/0x2107 for another structure's handle, 0x13 for
-        too little data, 0x15 for a fragment beyond the elements, or 0xFF/0x2105 for data beyond the
-        end of the Tag.  (Not atomic with respect to another write to the same elements.)
+    def write_elements( self, attribute, data, context ):
+        """Turn a Write Tag [Fragmented]'s data into the whole elements it covers, as data[context].data
+        (a STRUCT's records, or an atomic type's values), beginning at an element (at
+        data[context].offset, if fragmented).
+
+        A Write Tag Fragmented carries the octets at its byte .offset, which may begin and end anywhere
+        within the elements (eg. pycomm3 cuts a write at its connection size).  So, merge them into
+        the encoding of the elements they cover, and decode those.  An atomic type's octets come from
+        the raw request, exactly (its parsed values hold only whole elements, and may be misaligned).
+        A STRUCT write carries the structure handle, and one run of raw data; a STRUCT Write Tag's
+        data beyond its elements is ignored, as a Controller does (pycomm3 sends its single Write Tag
+        twice in a row).  Raise an Exception with .status 0xFF/0x2107 for another structure's handle,
+        0x13 for too little data, 0x15 for a fragment beyond the elements, or 0xFF/0x2105 for
+        elements beyond the end of the Tag.  (Not atomic with respect to another write to the same
+        elements.)
 
         """
-        assert data[context].get( 'structure_tag' ) == attribute.parser.structure_tag, \
-            "Structure handle %r in request doesn't match Attribute's 0x%04X" % (
-                data[context].get( 'structure_tag' ), attribute.parser.structure_tag )
         siz			= attribute.parser.struct_calcsize
-        raw			= octets_encode( data[context].data.input )
         base			= resolve_element( data.path )[0]
-        total			= data[context].get( 'elements', len( attribute ) - base ) * siz
+        elements		= data[context].get( 'elements', len( attribute ) - base )
+        total			= elements * siz
         fragmented		= data.service == self.WR_FRG_RPY
         off			= ( data[context].get( 'offset' ) or 0 ) if fragmented else 0
+        if attribute.parser.tag_type == STRUCT.tag_type:
+            assert data[context].get( 'structure_tag' ) == attribute.parser.structure_tag, \
+                "Structure handle %r in request doesn't match Attribute's 0x%04X" % (
+                    data[context].get( 'structure_tag' ), attribute.parser.structure_tag )
+            raw			= octets_encode( data[context].data.input )
+            encode		= lambda records: b''.join( octets_encode( r.data.input ) for r in records )
+            decode		= attribute.parser.element
+        elif data[context].type == attribute.parser.tag_type:
+            raw			= self.write_frag_data( data, context )
+            encode		= lambda values: b''.join( attribute.parser.produce( v ) for v in values )
+            decode		= lambda octets: struct.unpack( attribute.parser.struct_format, octets )[0]
+        else:
+            return # eg. SINT values into an INT Attribute: whole elements, as parsed
         if not fragmented:
             raw			= raw[:total]
         short			= not raw or ( not fragmented and len( raw ) < total )
         if short or off + len( raw ) > total:
             data.status		= 0x13 if short else 0x15 # Not enough, or too much data
             data.pop( 'status_ext', None )
-            raise AssertionError( "STRUCT data of %d bytes at offset %d doesn't fill %d bytes" % (
+            raise AssertionError( "Data of %d bytes at offset %d doesn't fill %d bytes" % (
                 len( raw ), off, total ))
+        if base + elements > len( attribute ):
+            data.status_ext	= {'size': 1, 'data': [ 0x2105 ]} # Number of elements beyond end of tag
+            raise AssertionError( "Writing %d elements from %d, beyond the end of %s" % (
+                elements, base, attribute ))
         first			= base + off // siz
         skip			= off % siz
         count			= ( skip + len( raw ) + siz - 1 ) // siz
-        if first + count > len( attribute ):
-            data.status_ext	= {'size': 1, 'data': [ 0x2105 ]} # Number of elements beyond end of tag
-            raise AssertionError( "STRUCT data beyond the end of %s" % ( attribute, ))
-        old			= b''.join( octets_encode( r.data.input ) for r in attribute[first:first+count] )
+        old			= encode( attribute[first:first+count] )
         new			= old[:skip] + raw + old[skip+len( raw ):]
-        data[context].data	= [ attribute.parser.element( new[i:i+siz] )
-                                    for i in range( 0, len( new ), siz ) ]
+        data[context].data	= [ decode( new[i:i+siz] ) for i in range( 0, len( new ), siz ) ]
         if fragmented:
             data[context].offset= ( first - base ) * siz # Whole elements, from an element boundary
 
@@ -446,8 +471,8 @@ class Logix( Message_Router ):
                     attribute.parser.tag_type, (attribute.parser.tag_type,) ), \
                     "Tag type %d in request doesn't fit within Attribute type %d" % (
                         data[context].type, attribute.parser.tag_type )
-                if attribute.parser.tag_type == STRUCT.tag_type:
-                    self.struct_write_elements( attribute, data, context )
+                if attribute.parser.tag_type == STRUCT.tag_type or data.service == self.WR_FRG_RPY:
+                    self.write_elements( attribute, data, context )
             else:
                 raise AssertionError( "Unhandled Service Reply" )
 
@@ -733,10 +758,21 @@ def __write_frag():
 
     # We have to decide (below) whether to insert parsing the .structure_tag, before elements
     delm			= UINT(		'elements', 	context=context, extension='.elements' )
+    def whole_elements( source=None, path=None, data=None, **kwds ):
+        """Parse only the whole elements of a type of fixed size remaining in the request, if its raw
+        .input is known: a fragment may end within an element (see Logix.write_elements), which the
+        type's parser would fail on.  Otherwise (eg. a STRUCT), parse everything remaining."""
+        kind			= typed_data.TYPES_SUPPORTED.get( data.get( path+'.type' ))
+        request			= path[:-len( context )].rstrip( '.' )
+        raw			= data.get( request+'.input' if request else 'input' )
+        if raw is None or kind is None or issubclass( kind, STRUCT ):
+            return sys.maxsize
+        remaining		= max( 0, len( raw ) - source.sent )
+        return remaining - remaining % kind.struct_calcsize
     delm[True]		= doff	= UDINT( 	'offset',   	context=context, extension='.offset' )
     doff[True]			= typed_data( 	'data',  	context=context,
                                         tag_type='.type', structure_tag='.structure_tag',
-                                        terminal=True )
+                                        limit=whole_elements, terminal=True )
     # After parsing .type, see if it's a STRUCT.tag_type, and get the .structure_tag before element count.
     # If its not a STRUCT.tag_type, head straight over to parse element count; otherwise, fall thru
     # to parse STRUCT ..
