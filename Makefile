@@ -90,11 +90,12 @@ $(GRID_RUNS): nix-grid-%:
 	summary=$$(grep -E '^=+ .*(passed|failed|error|no tests ran).* in [0-9.]+ ?s' "$$log" | tail -1 | tr -d '='); \
 	echo "$$result $*:$${summary:- (no pytest summary; see $$log)} [$$(date +%T)]" | tee "$(GRID_DIR)/$*.result"
 
-# Export README.org to README.txt and README.pdf with batch Emacs and LaTeX, in the flake's
-# docs shell.  No code block runs (:eval never-export): the examples' results are exported as
-# recorded in README.org, and the ditaa figures (abplus*.png) as committed.  UTF-8 text matches
-# the committed README.txt (the batch default is plain ASCII).  Emacs 30 refuses remote resources
-# in batch mode, so allow the header logo's host.
+# Export each README.org (DOCS) to README.txt and README.pdf beside it, with batch Emacs and LaTeX
+# in the flake's docs shell.  No code block runs (:eval never-export): the examples' results are
+# exported as recorded, and the ditaa figures as committed (images/*.png); the text shows each
+# figure's ASCII source instead.  UTF-8 text matches the committed README.txt (the batch default
+# is plain ASCII).  Emacs 30 refuses remote resources in batch mode, so allow the logo's host.
+DOCS		= README.org server/enip/README.org
 DOC_RENDER_EVAL = (progn \
 	    (require (quote ox-ascii)) (require (quote ox-latex)) (require (quote ob-ditaa)) \
 	    (setq org-ascii-charset (quote utf-8)) \
@@ -102,12 +103,14 @@ DOC_RENDER_EVAL = (progn \
 	    (setq org-babel-default-header-args \
 		  (cons (cons :eval "never-export") org-babel-default-header-args)) \
 	    (setq org-babel-default-header-args:ditaa \
-		  (cons (cons :eval "never-export") org-babel-default-header-args:ditaa)) \
+		  (append (list (cons :eval "never-export") (cons :exports "code")) \
+			  (assq-delete-all :exports (copy-alist org-babel-default-header-args:ditaa)))) \
 	    (org-ascii-export-to-ascii) \
+	    (setcdr (assq :exports org-babel-default-header-args:ditaa) "results") \
 	    (org-latex-export-to-pdf))
 
-docs: README.org
-	emacs --batch $< --eval '$(DOC_RENDER_EVAL)'
+docs: $(DOCS)
+	for doc in $(DOCS); do emacs --batch "$$doc" --eval '$(DOC_RENDER_EVAL)' || exit 1; done
 
 nix-docs:
 	nix develop "./#docs" $(NIX_OPTS) --command make docs

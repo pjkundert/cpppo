@@ -7,50 +7,32 @@
            ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
+<https://perry.kundert.ca/images/dominion-logo.png>
+
 Table of Contents
 ─────────────────
 
 1. Comm. Protocol Python Parser and Originator
 .. 1. Installing
-..... 1. Installing from source
-..... 2. Development and testing
 .. 2. Licensing
 2. Protocols
 .. 1. EtherNet/IP CIP Controller Communications Simulator/Client
-..... 1. EtherNet/IP Controller Communications Simulator
-..... 2. EtherNet/IP Controller Object Configuration
-..... 3. Routing via `route_path' to other CIP Devices
-..... 4. EtherNet/IP Controller I/O Customization
-..... 5. EtherNet/IP Controller Client
-..... 6. Generate an Electronic Data Sheet
-..... 7. EtherNet/IP `cpppo.server.enip.client' API
-..... 8. EtherNet/IP `cpppo.server.enip.get_attribute' API
-..... 9. EtherNet/IP `cpppo.server.enip.poll' API
-..... 10. Web Interface
 3. Remote PLC I/O
 .. 1. Modbus/TCP Simulator and Client
-..... 1. `cpppo.remote.plc_modbus.poller_modbus' API
-..... 2. `cpppo.remote.pymodbus_fixes'
 4. Deterministic Finite Automata
 .. 1. Basic State Machines
 .. 2. Composite Machines
 .. 3. Machines from Regular Expressions
-..... 1. Consume all possible symbols: `greedy'
-..... 2. Detect if regular expression satisfied: `terminal'
-..... 3. Unicode Support
 5. Running State Machines
 6. Historical
 .. 1. The `timestamp'
 
 
-<https://perry.kundert.ca/images/dominion-logo.png>
-
-
 1 Comm. Protocol Python Parser and Originator
 ═════════════════════════════════════════════
 
-  Cpppo (pronounced 'c'+3*'p'+'o' in Python) is used to implement binary
-  communications protocol parsers.  The protocol's communication
+  Cpppo (pronounced `'c'+3*'p'+'o'' in Python) is used to implement
+  binary communications protocol parsers.  The protocol's communication
   elements are described in terms of state machines which change state
   in response to input events, collecting the data and producing output
   data artifacts.
@@ -163,23 +145,25 @@ Table of Contents
 2.1 EtherNet/IP CIP Controller Communications Simulator/Client
 ──────────────────────────────────────────────────────────────
 
-  A subset of the EtherNet/IP client and server protocol is implemented,
-  and a simulation of a subset of the Tag communications capability of a
-  Allen-Bradley ControlLogix 5561 Controller is provided.  It is capable
-  of simulating ControlLogix Tag access, via the Read/Write Tag
-  [Fragmented] services.
+  A subset of the EtherNet/IP client and server protocol is implemented
+  as described in [./server/enip/README.org], and a simulation of a
+  subset of the Tag communications capability of a Allen-Bradley
+  ControlLogix 5561 Controller is provided.  It is capable of simulating
+  ControlLogix Tag access, via the Read/Write Tag [Fragmented] services.
 
   Use `client.connector( host )' for unconnected explicit messaging and
   `client.explicit( host )' for connected explicit messaging (Class 3)
   over TCP. `client.explicit' defaults to the direct Message Router path
   `@2/1'.  Use `client.implicit( host, io_profile=profile )' for Class 1
   I/O. The `client.explicit' constructor also supports Class 1 with
-  `transport_class=1' and an `io_profile'.  The default Class 1
-  requested packet interval (`rpi_us') is 50,000 microseconds.  The
-  supported profile is cyclic *Input Only* with fixed-size, modeless I/O
-  over IPv4 unicast UDP and packet intervals from 10 ms to 10 s. The
-  adapter accepts one connection at a time. See the printer example
-  below for the assembly connection points and status layout.
+  `transport_class=1' and an `io_profile'.
+
+  The default Class 1 requested packet interval (`rpi_us') is 50,000
+  microseconds.  The supported profile is cyclic *Input Only* with
+  fixed-size, modeless I/O over IPv4 unicast UDP and packet intervals
+  from 10 ms to 10 s. The adapter accepts one connection at a time. See
+  the printer example below for the assembly connection points and
+  status layout.
 
   As of 5.8, Class 3 calls through `client.implicit' emit a
   `DeprecationWarning' and retain the fallback path `1/0/@2/1' through
@@ -193,6 +177,8 @@ Table of Contents
   specific Instance and Attribute numbers, the more easily remembered
   and meaningful Tag may be supplied in the request path.
 
+
+[./server/enip/README.org] <./server/enip/README.org>
 
 2.1.1 EtherNet/IP Controller Communications Simulator
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
@@ -2748,7 +2734,14 @@ Table of Contents
 4.1 Basic State Machines
 ────────────────────────
 
-  <file:abplus.png>
+  ┌────
+  │ +-----+ 'a' +-----+ 'b' +-----+ 'b'
+  │ |  E  |---->|  A  |---->| (B) |----+
+  │ +-----+     +-----+     +-----+    |
+  │                            ^       |
+  │                            |       |
+  │                            +-------+
+  └────
 
   Run the state machine examples in order in one Python session.
 
@@ -2775,7 +2768,20 @@ Table of Contents
   cpppo.dfa, and giving it some of its own transitions.  For example,
   lets make a machine that accepts 'ab+' separated by ',[ ]*'.
 
-  <file:abplus_csv.png>
+  ┌────
+  │                    +------------------------------+
+  │                    |                              |
+  │                    v                              |
+  │ +----------------------------------------+        | None
+  │ | (CSV)                                  |        |
+  │ |  +-----+ 'a' +-----+ 'b' +-----+  'b'  | ',' +-----+ ' '
+  │ |  |  E  |---->|  A  |---->| (B) |----+  |---->| SEP |----+
+  │ |  +-----+     +-----+     +-----+    |  |     +-----+    |
+  │ |                             ^       |  |        ^       |
+  │ |                             |       |  |        |       |
+  │ |                             +-------+  |        +-------+
+  │ +----------------------------------------+
+  └────
 
   This is implemented:
 
@@ -2805,11 +2811,23 @@ Table of Contents
 
   We use <https://github.com/ferno/greenery> to convert regular
   expressions into greenery.fsm machines, and post-process these to
-  produce a cpppo.dfa.  The regular expression '(ab+)((,[ ]*)(ab+))*' is
-  equivalent to the above (except that it doesn't ignore the
+  produce a cpppo.dfa.  The regular expression `'(ab+)((,[ ]*)(ab+))*''
+  is equivalent to the above (except that it doesn't ignore the
   separators), and produces the following state machine:
 
-  <file:abplus_regex.png>
+  ┌────
+  │                      +--------------------------------+
+  │                     |                                |
+  │                      v                                | 'a'
+  │     +-----+ 'a'   +-----+ 'b'   +-----+ ','   +-----+ |
+  │     |  0' |------>|  2  |------>| (3) |------>|  4  |-+
+  │     +-----+       +-----+       +-----+       +-----+
+  │      |             |             | ^ |         | ^ |
+  │      |             |             | | | 'b'     | | | ' '
+  │ True |        True |        True | +-+    True | +-+
+  │      v             v             v             v
+  │     None          None          None          None
+  └────
 
   The `True' transition out of each state ensures that the `cpppo.state'
   machine will yield a None (non-transition) when encountering an

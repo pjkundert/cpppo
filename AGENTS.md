@@ -77,11 +77,14 @@ demo, and README checks from separate virtualenvs outside the checkout.
 
 ### README exports
 
-`make nix-docs` exports `README.org` to `README.txt` and `README.pdf` with
-batch Emacs and LaTeX in the flake's `docs` shell. It runs no code blocks:
-the examples' results are exported as recorded in `README.org` (check them
-with `make nix-test-readme`), and the ditaa figures `abplus*.png` as
-committed. The PDF export downloads the header logo from its web host.
+`make nix-docs` exports `README.org` and `server/enip/README.org` each to
+`README.txt` and `README.pdf` beside it, with batch Emacs and LaTeX in the
+flake's `docs` shell. It runs no code blocks: the examples' results are
+exported as recorded (check `README.org`'s with `make nix-test-readme`), and
+the ditaa figures as committed in each `images/` directory. The text shows
+each figure's ASCII source. After changing a figure, render it again with
+ditaa (Emacs `C-c C-c` on its block, or `ditaa -r -S`) and commit the PNG.
+The PDF export downloads the header logo from its web host.
 
 ### Python 2.7 scope
 
