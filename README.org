@@ -1159,7 +1159,7 @@
      | Keyword    | Description                                                   |
      |------------+---------------------------------------------------------------|
      | operations | A sequence of operations                                      |
-     | index      | The starting index used for "sender_context"                  |
+     | index      | The starting index of the requests (default: 0)               |
      | fragment   | If True, forces use of Fragmented read/write                  |
      | multiple   | If >0, uses Multiple Service Packets of up to this many bytes |
      | timeout    | A timeout, in seconds.                                        |
@@ -1183,11 +1183,17 @@
      sequence, as replies are received.  If =.pipeline=/=.operate= is used,
      there may be up to =depth= requests in-flight as replies are yielded; if
      =.synchronous=, then each reply is yielded before the next request is
-     issued.  The 6-tuples yielded are comprised of these items:
+     issued.  Each reply is paired with its request by its sender context
+     (unique on the session), or on a Class 3 connection by its sequence
+     count, so a device may answer the requests in flight in any order; the
+     replies are yielded in request order.  If a request's reply doesn't
+     arrive within the =timeout=, =client.NoReplyError= is raised; the session
+     remains usable, and the reply is dropped if it arrives later.  The
+     6-tuples yielded are comprised of these items:
 
      | Item    | Description                                                 |
      |---------+-------------------------------------------------------------|
-     | 0 - idx | The index of the operation, sent as the "sender_context"    |
+     | 0 - idx | The index of the request carrying the operation             |
      | 1 - dsc | A description of the operation                              |
      | 2 - req | The request                                                 |
      | 3 - rpy | The reply                                                   |
@@ -1563,12 +1569,10 @@
         variable, = [123]
         #+END_EXAMPLE
      3. Upon the first error accessing and/or transforming a value from the
-        remote device, the Python generator will raise an exception.  Whereever
-        in your code that you "reify" the generator's values (access them and
-        assign them to local variables), you must trap any Exception and notify
-        the =get_attribute.proxy= by invoking =.close_gateway=.  This prepares the
-        =get_attribute.proxy= to re-open the connection for a future attempt to access
-        the device.
+        remote device, the Python generator will raise an exception, and the
+        =get_attribute.proxy= closes its gateway, so it re-opens the connection
+        for a future attempt to access the device.  Invoking =.close_gateway=
+        yourself (as above) does no harm.
 
      A successful =.read= (with no timeouts, no I/O errors) can return None,
      instead of valid data, if the CIP device reports an error status code for a
