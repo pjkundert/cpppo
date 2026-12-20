@@ -94,5 +94,9 @@ fragment may begin and end mid-element. Line numbers are as of =feature-logix-ta
    Remove its =xfail= when that branch is brought up to date with master; the merge conflicts
    in =Logix.request= (resolve: =write_elements= for STRUCT or Write Tag Fragmented, then that
    branch's =elif= trimming a plain Write Tag).
-** TODO =make nix-grid=; =make nix-test-readme=
-** TODO Our PR; merge; then the 5.9.0 release (ask first)
+** DONE =make nix-grid= at =fa8e4bd= (2026-12-19): all pass (py27 151, py311-py314 157);
+   =make TARGET=py313 nix-test-readme= passes (7 examples)
+** TODO Our PR; merge when CI passes (agreed 2026-12-19)
+** TODO Then: merge master into =feature-logix-program-name=, drop the =xfail=, add a pycomm3 test
+   that records the fragments the simulator receives and asserts some begin within an element
+** TODO Then: prepare 5.9.0 (=release/v5.9.0=); ask before pushing the tag (it publishes to PyPI)
