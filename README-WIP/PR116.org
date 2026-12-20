@@ -10,7 +10,7 @@
 | Size      | +109/-4: device.py, client.py, get_attribute.py                    |
 | Copyright | Assigned 2026-12-20 in a PR comment (see below); accepted            |
 | Merge     | Textually clean against master                                     |
-| Verdict   | Rework                                                             |
+| Verdict   | Reworked on our branch =feature-set-attributes-all= (his commit unchanged) |
 | Related   | #59 (connected Get Attributes All), partly                         |
 
 Server: =Object.request= handles 0x02 by checking that the data is the total size of attributes 1..N,
@@ -39,10 +39,30 @@ merge commit:
 I - Heinrich Grattenthaler - hereby assign Copyright to Dominion Research & Development Corp.
 #+end_quote
 
+* Decisions
+- Both Set Attribute Single and Set Attributes All parse with the Attribute's own parser
+  (=Attribute.parse=), not =struct_format=: Single had the same limit, so string attributes (SSTRING,
+  STRING) could not be set by either. Running out of data is detected even within a string.
+- Set Attributes All's data is, in order, each attribute Get Attributes All returns (1, 2, ... while
+  present, skipping =MASK_GA_ALL=), except those marked =Attribute.MASK_SA_ALL= (new; "not settable").
+  If none is settable: status 0x0E. Set Attribute Single does not consult =MASK_SA_ALL=.
+- Every value is parsed before any is assigned; a failure leaves the Object unchanged. Statuses: 0x13
+  Not enough data, 0x15 Too much data (both services), 0x09 for data that does not parse.
+- Client: =set_attributes_all()= mirrors =set_attribute_single()= (=tag_type= conversion), and
+  =client.issue()= handles the ='set_attributes_all'= operation. =int_validate= and =get_attribute.py=
+  are as on master: no new command-line syntax, and =@c/i=data= remains an error.
+
 * Tasks
 ** DONE Copyright assignment (2026-12-20, PR comment)
-** TODO Post the review (draft below)
-** TODO If reworked: tests against Identity and a custom object; datasim =make nix-grid=
+** DONE Merge his commit unchanged (=--no-ff=); one conflict in device.py, both sides kept
+** DONE Parse with Attribute parsers; MASK_SA_ALL; atomic; statuses 0x13, 0x15, 0x0E
+** DONE Client set_attributes_all() and issue(); drop int_validate and get_attribute.py changes
+** DONE Tests: =server/enip/set_attributes_all_test.py= (custom Object, Identity; unconnected and connected)
+** TODO Post the review (draft below; now largely superseded by the rework)
+** TODO Open our PR
+
+* Test results
+See the commit history; datasim =make nix-grid= results are recorded in the PR.
 
 * Draft review comment
 #+begin_src markdown
