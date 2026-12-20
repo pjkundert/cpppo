@@ -128,7 +128,7 @@ Table of Contents
   requires Python 3.
 
 
-[the development guide] <file:CLAUDE.md>
+[the development guide] <file:AGENTS.md>
 
 
 1.2 Licensing
@@ -1047,7 +1047,7 @@ Table of Contents
   tests.
 
 
-  [the development guide] <file:CLAUDE.md>
+  [the development guide] <file:AGENTS.md>
 
 
 2.1.6 Generate an Electronic Data Sheet

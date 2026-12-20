@@ -62,7 +62,7 @@
     : make TARGET=py27 nix-test
     : make nix-venv
 
-    The default is CPython 3.13. See [[file:CLAUDE.md][the development guide]] for
+    The default is CPython 3.13. See [[file:AGENTS.md][the development guide]] for
     test selection, serial ports, and packaging commands.
 
     The core parser and EtherNet/IP suite support the CPython 2.7 workflow.
@@ -840,7 +840,7 @@
 
      =PrinterFlags= and =PaperLevel= are writable simulation inputs. The
      status assembly reports those values and the =SubmitJob= number.
-     See [[file:CLAUDE.md][the development guide]] for the OpENer and EIPScanner
+     See [[file:AGENTS.md][the development guide]] for the OpENer and EIPScanner
      interoperability tests.
 
 *** Generate an Electronic Data Sheet

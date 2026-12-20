@@ -1,6 +1,8 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file guides coding agents (and people) working with the code in this repository: the
+development, testing and release workflow, and the architecture.  Claude Code reads it through
+CLAUDE.md.
 
 ## Project Overview
 

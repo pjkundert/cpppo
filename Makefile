@@ -1,4 +1,4 @@
-# GNU Make. See CLAUDE.md for the development and testing workflow.
+# GNU Make. See AGENTS.md for the development and testing workflow.
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
@@ -63,7 +63,7 @@ help:
 	  '  make nix-analyze / nix-pylint       Run linters' \
 	  '  make nix-docs                       Export README.org to README.txt and README.pdf' \
 	  '  make clean                         Remove local build and Python cache files' \
-	  '  See CLAUDE.md for interpreter, pytest, and serial options.'
+	  '  See AGENTS.md for interpreter, pytest, and serial options.'
 
 # Run the suite on each GRID_TARGETS interpreter; TEST_ARGS and PYTESTOPTS pass
 # through.  These explicit rules take precedence over the nix-% pattern below.
