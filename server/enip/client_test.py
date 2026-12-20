@@ -140,6 +140,16 @@ def test_signed_service_payload():
     assert values == [-128, -1, 0, 127, 255]
 
 
+def test_bool_values_parsed():
+    """A BOOL value is a number (non-zero is True), or true or false in any case."""
+    for opr in enip.client.parse_operations( [ 'Flag=(BOOL)1,0,2,-1,true,False,TRUE' ] ):
+        assert opr['tag_type'] == enip.BOOL.tag_type
+        assert opr['data'] == [ True, False, True, True, True, False, True ]
+    for bad in ( 'Flag=(BOOL)maybe', 'Flag=(BOOL)1.5' ):
+        with pytest.raises( ValueError ):
+            list( enip.client.parse_operations( [ bad ] ))
+
+
 def test_client_api_simple():
     taglen			= 100 # able to fit request for Attribute into 1 packet
     control = apidict( enip.timeout, {'done': False} )

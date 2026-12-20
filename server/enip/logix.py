@@ -426,8 +426,7 @@ class Logix( Message_Router ):
                 context		= 'write_frag'	 if data.service == self.WR_FRG_RPY else 'write_tag'
                 data.status	= 0xFF
                 data.status_ext= {'size': 1, 'data':[0x2107]}
-                allowed_tag_types = {
-                    BOOL.tag_type:      (BOOL.tag_type,),
+                allowed_tag_types = {	# Others (eg. BOOL) accept only their own type
                     LREAL.tag_type:	(BOOL.tag_type,
                                          SINT.tag_type, USINT.tag_type,
                                           INT.tag_type,  UINT.tag_type,
