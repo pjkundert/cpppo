@@ -30,7 +30,12 @@ edits only its own item, items stay separated by a blank line, and there are no 
 summary lines here. Two branches that each add an item at the same place will conflict; keep both.
 
 * Active
-None.
+** NEXT PR #123: Logix Program Name, for pycomm3
+[[file:README-WIP/PR123.org][Detail]]. pycomm3's =LogixDriver= connects to the Logix simulator,
+uploads its tag list, and reads and writes its tags: the Program Name object (Class 0x64) it reads
+as it opens, the Symbol attributes it asks of the tag list, and Write Tag requests carrying
+trailing octets.  Bruno Giacomazzi's PR #123 found what was needed; this is our own
+implementation, with pycomm3 tests.
 
 * Done
 ** DONE Release 6.0.0: class-aware CIP service parsing
