@@ -30,12 +30,6 @@ edits only its own item, items stay separated by a blank line, and there are no 
 summary lines here. Two branches that each add an item at the same place will conflict; keep both.
 
 * Active
-** NEXT PR #123: Logix Program Name, for pycomm3
-[[file:README-WIP/PR123.org][Detail]]. Our PR #134. pycomm3's =LogixDriver= connects to the Logix simulator,
-uploads its tag list, and reads and writes its tags: the Program Name object (Class 0x64) it reads
-as it opens, the Symbol attributes it asks of the tag list, and Write Tag requests carrying
-trailing octets.  Bruno Giacomazzi's PR #123 found what was needed; this is our own
-implementation, with pycomm3 tests.
 ** NEXT PR #116: Set Attributes All (0x02)
 [[file:README-WIP/PR116.org][Detail]]. Contributor PR by Heinrich Grattenthaler (copyright
 assigned), landed through our own branch with his commit unchanged. Set Attributes All writes,
@@ -44,6 +38,14 @@ Attribute's own parser (so SSTRING and STRING work, and Set Attribute Single too
 assigning any; statuses 0x13, 0x15 and 0x0E; client =set_attributes_all()=.
 
 * Done
+** DONE PR #123: Logix Program Name, for pycomm3 (Bruno Giacomazzi's findings)
+[[file:README-WIP/PR123.org][Detail]]. Our PR #134, implemented anew on 6.0.0 from what #123
+found: pycomm3's =LogixDriver= connects to the Logix simulator (the Program Name object, Class
+0x64), uploads its tag list (Symbol attributes 3, 5, 6, 7 and 10), and reads and writes its tags
+(an atomic Write Tag's excess ignored).  pycomm3 1.2.16 joins the test requirements.  None of
+#123's code; credited with Suggested-by in the merge, and #123 closed with a comment.  Merged with
+=--no-ff=.  Advances #43 #115.
+
 ** DONE Release 6.0.0: class-aware CIP service parsing
 [[file:README-WIP/PR133.org][Detail]]. Our PR #133. A request's service code and path are parsed
 the same way for every request; then its data with the grammar registered by the most specific

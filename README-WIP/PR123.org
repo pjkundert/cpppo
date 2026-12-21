@@ -44,7 +44,8 @@ branch replays only our own commits onto 6.0.0, and implements the rest anew.
 ** DONE Our own made-up Symbol addresses
 ** DONE =make nix-grid=
 ** DONE PR #134
-** TODO GitHub CI; merge =--no-ff=; comment on #123; close #43; comment on #115
+** DONE GitHub CI; merge =--no-ff=; comment on #123, and close it
+** TODO Close #43; comment on #115
 
 * Test results
 At =9a96ad9=, =make nix-grid= passed: py27 161 passed (21 skipped); py311-py314 178 each (11

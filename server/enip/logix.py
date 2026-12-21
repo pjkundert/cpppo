@@ -134,6 +134,10 @@ class Program_Name( Object ):
     LogixDriver does so as it opens.  Configure it as "Program Name = <name>" in a [Program_Name]
     section; the default is cpppo.
 
+    Class 0x64 is in the vendor specific range, so setup() creates this Object only if no other
+    holds Class 0x64, Instance 1: an application's own Object there keeps it, and that server
+    doesn't answer pycomm3's get_plc_name.
+
         Request:  01                    Get Attributes All
                   02 20 64 24 01        Path: 2 words; Class 0x64, Instance 1
         Reply:    81 00 00 00           Get Attributes All (Reply), Success
