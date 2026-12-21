@@ -7,7 +7,7 @@
 * Summary
 | Origin   | Bruno Giacomazzi's PR #123 (Symbol and Program Name objects)            |
 | Approach | Our own implementation; none of #123's code                             |
-| Branch   | =feature-logix-program-name-ours=, from master =638f7c2= (6.0.0)         |
+| PR       | Our #134, branch =feature-pycomm3=, from master =638f7c2= (6.0.0)       |
 | Advances | #43 (probing for tags), #115 (FTView SE)                                 |
 
 pycomm3's =LogixDriver= connects to the Logix simulator, uploads its tag list (with the Templates
@@ -43,7 +43,8 @@ branch replays only our own commits onto 6.0.0, and implements the rest anew.
 ** DONE Program Name object, and its test (default and configured; unconnected and connected)
 ** DONE Our own made-up Symbol addresses
 ** DONE =make nix-grid=
-** TODO PR; GitHub CI; merge =--no-ff=; comment on #123; close #43; comment on #115
+** DONE PR #134
+** TODO GitHub CI; merge =--no-ff=; comment on #123; close #43; comment on #115
 
 * Test results
 At =9a96ad9=, =make nix-grid= passed: py27 161 passed (21 skipped); py311-py314 178 each (11
