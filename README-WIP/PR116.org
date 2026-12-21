@@ -64,8 +64,8 @@ I - Heinrich Grattenthaler - hereby assign Copyright to Dominion Research & Deve
 ** DONE Merge #134's branch (pycomm3, from #123), for its tests; #134 lands first
 ** DONE Tests with pylogix and pycomm3 sending Set Attributes All
 ** DONE =make nix-grid=, with #134 merged in
-** TODO Open our PR after #134 merges; comment on #116 linking it (supersedes the
-draft review below)
+** DONE Our PR #135, after #134 merged; comment on #116 linking it (superseding the draft
+review below); GitHub CI; merge =--no-ff=
 
 * Test results
 At =1a81cb8=, =make nix-grid= passed: py27 166 passed (10 skipped); py311-py314 172 each (11

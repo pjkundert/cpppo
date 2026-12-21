@@ -30,14 +30,17 @@ edits only its own item, items stay separated by a blank line, and there are no 
 summary lines here. Two branches that each add an item at the same place will conflict; keep both.
 
 * Active
-** NEXT PR #116: Set Attributes All (0x02)
-[[file:README-WIP/PR116.org][Detail]]. Contributor PR by Heinrich Grattenthaler (copyright
-assigned), landed through our own branch with his commit unchanged. Set Attributes All writes,
-in order, each settable attribute that Get Attributes All returns, parsing each value with the
-Attribute's own parser (so SSTRING and STRING work, and Set Attribute Single too), all before
-assigning any; statuses 0x13, 0x15 and 0x0E; client =set_attributes_all()=.
+None.
 
 * Done
+** DONE PR #116: Set Attributes All, 0x02 (Heinrich Grattenthaler)
+[[file:README-WIP/PR116.org][Detail]]. His commit unchanged (copyright assigned in a comment on
+#116), with our rework, in our PR #135: each settable attribute that Get Attributes All returns
+(not =MASK_SA_ALL=), parsed with its Attribute's own parser (SSTRING and STRING work, and in Set
+Attribute Single too), all before any is assigned; statuses 0x0E, 0x13, 0x15, 0x09; client
+=set_attributes_all()=; tests with cpppo's client, pylogix and pycomm3 as senders.  Merged with
+=--no-ff= through #135.
+
 ** DONE PR #123: Logix Program Name, for pycomm3 (Bruno Giacomazzi's findings)
 [[file:README-WIP/PR123.org][Detail]]. Our PR #134, implemented anew on 6.0.0 from what #123
 found: pycomm3's =LogixDriver= connects to the Logix simulator (the Program Name object, Class
