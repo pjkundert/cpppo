@@ -197,6 +197,50 @@ def test_symbol_list_unconnected_and_connected():
     assert missing == []
 
 
+def test_symbol_attributes_in_the_order_asked():
+    """Get_Instance_Attribute_List answers Attributes 1, 2, 3, 5, 6, 7, 8 and 10 as asked, in any order
+    (pycomm3 asks 1, 2, 3, 5, 6, 8, 10), and refuses the whole request if one is not supported."""
+    tags			= [ "Line_Speed=REAL", "Counts=DINT[10]", "Batch=LOGIX_STRING", "Line.Station[1].Status.State=INT",
+                                    "Line.Station[0].Status.State=INT" ]
+    with simulator( *tags ) as address:
+        with client.connector( *address, timeout=5.0 ) as conn:
+            def send( attributes ):
+                conn.unconnected_send( request=parser.USINT.produce( 0x55 ) + parser.EPATH.produce(
+                    {'segment': device.parse_path( "@0x6B/0" )} ) + parser.UINT.produce( len( attributes ))
+                                       + b''.join( parser.UINT.produce( a ) for a in attributes ))
+                rpy,_		= client.await_response( conn, timeout=5.0 )
+                return rpy.enip.CIP.send_data.CPF.item[1].unconnected_send.request
+
+            rpy			= send( ( 1, 2, 3, 5, 6, 7, 8, 10 ))
+            assert rpy.status == 0x00
+            raw			= bytes( bytearray( rpy.service_code.data ))
+            found		= {}
+            while raw:
+                ins,size	= struct.unpack( '<IH', raw[:6] )
+                name		= raw[6:6+size].decode( 'ascii' )
+                rest		= raw[6+size:]
+                typ,addr,obj,ctl,count,dim,_,_,access \
+                                = struct.unpack( '<HIIIHIIIB', rest[:29] )
+                found[name]	= ( ins, typ, addr, obj, ctl, count, dim, access )
+                raw		= rest[29:]
+            assert set( found ) == set( [ "Line_Speed", "Counts", "Batch", "Line" ] )
+            assert found["Line_Speed"][1] == 0xCA and found["Line_Speed"][5] == 4 and found["Line_Speed"][6] == 0
+            assert found["Counts"][1] == 0x2000 | 0xC4 and found["Counts"][5] == 4 and found["Counts"][6] == 10
+            assert found["Batch"][5] == parser.LOGIX_STRING.struct_calcsize
+            assert found["Line"][1] & 0x8000
+            for ins,typ,addr,obj,ctl,count,dim,access in found.values():
+                assert ctl & taglist.BASE_TAG and access == 0 and addr != obj
+            assert len( set( v[2] for v in found.values() )) == len( found )
+
+            # The order asked is the order answered
+            rpy			= send( ( 10, 7, 1 ))
+            raw			= bytes( bytearray( rpy.service_code.data ))
+            ins,access,count,size = struct.unpack( '<IBHH', raw[:9] )
+            name		= raw[9:9+size].decode( 'ascii' )
+            assert ( ins, access, count ) == ( found[name][0], 0, found[name][5] )
+            assert send( ( 1, 4 ) ).status == 0x14
+
+
 def test_tags_placed_in_the_symbol_and_template_classes():
     """A Tag placed at an instance of the Template class (0x6C) answers Read Tag and Get_Attribute_List
     there, while the Template class still answers Read Template for its virtual instances (the

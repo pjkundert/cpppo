@@ -2,4 +2,5 @@ flake8
 pylint
 pytest		>=4.6,<5	; python_version < "3"
 pytest		>=4.6		; python_version >= "3"
+pycomm3		==1.2.16	; python_version >= "3"
 #pywin32			; sys_platform == "win32"
