@@ -60,13 +60,28 @@ I - Heinrich Grattenthaler - hereby assign Copyright to Dominion Research & Deve
 ** DONE Tests: =server/enip/set_attributes_all_test.py= (custom Object, Identity; unconnected and connected)
 ** DONE Align his constants, parsers and producers with their neighbours (whitespace only)
 ** DONE =set_attributes_all()='s elements default to all the data supplied
-** DONE datasim =make nix-grid= at =1a81cb8=
-** TODO Open our PR; comment on #116 linking it (supersedes the draft review below)
+** DONE =make nix-grid= at =1a81cb8=
+** DONE Merge #134's branch (pycomm3, from #123), for its tests; #134 lands first
+** DONE Tests with pylogix and pycomm3 sending Set Attributes All
+** DONE =make nix-grid=, with #134 merged in
+** TODO Open our PR after #134 merges; comment on #116 linking it (supersedes the
+draft review below)
 
 * Test results
-At =1a81cb8= on datasim, =make nix-grid= passed: py27 166 passed (10 skipped); py311-py314 172
-each (11 skipped).  An earlier grid, run beside another, failed =remote_test.py::test_plc_modbus_polls=
-on py311-py313: the known load-sensitive Modbus test.
+At =1a81cb8=, =make nix-grid= passed: py27 166 passed (10 skipped); py311-py314 172 each (11
+skipped).  An earlier grid, run beside another, failed =remote_test.py::test_plc_modbus_polls= on
+py311-py313: the known load-sensitive Modbus test.
+
+Other implementations' clients send Set Attributes All to cpppo, each building the request itself
+with its generic CIP messaging: pylogix (=PLC.Message=, unconnected), and pycomm3
+(=CIPDriver.generic_message=: unconnected, in an Unconnected Send, and connected).  pycomm3,
+sending unconnected but not in an Unconnected Send, appends its route path (=00 00= when empty)
+to the request unless given =route_path=False=; a device sees those octets as more data, and
+cpppo answers 0x15.  Neither implements a server, and OpENer defines the service code but serves
+no Set Attributes All, so cpppo's client is tested against cpppo alone.
+
+With #134 merged in, =make nix-grid= passed: py27 170 passed (24 skipped); py311-py314 190 each
+(11 skipped).
 
 * Draft review comment
 #+begin_src markdown
