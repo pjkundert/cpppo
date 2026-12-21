@@ -26,7 +26,8 @@ enip.taglist	-- A Logix Controller's tag list: the Symbol (0x6B) and Template (0
 A client (eg. pylogix's GetTagList) lists a Logix Controller's tags with three kinds of request:
 
 - Symbol Object, Get_Instance_Attribute_List (0x55) from instance N: each tag at or after N, as its
-  instance, then Attributes 1 (name), 2 (symbol type) and 8 (dimensions).  While tags remain, the
+  instance, then each Attribute asked (1 name, 2 symbol type, 3 and 5 addresses, 6 software control,
+  7 element size, 8 dimensions, 10 external access).  While tags remain, the
   reply status is 0x06, and the client asks again from the instance after the last one it got.
 - The same, after a symbolic segment "Program:<name>", for each program the controller scope lists.
 - Template Object, instance = a structure's template: Get_Attribute_List (0x03), then Read Template
@@ -100,6 +101,14 @@ STRUCT_BIT			= 0x8000
 DIMS_SHIFT			= 13
 ARRAY_BIT			= 0x2000
 PROGRAM_SYMBOL			= 0x1068	# Estimate: see above
+# The Symbol Attributes we answer: 1 Name, 2 Symbol Type, 3 Symbol Address, 5 Symbol Object Address,
+# 6 Software Control, 7 Bytes in one element, 8 Dimensions, 10 External Access.  A simulator has no
+# memory to address, so it gives each Symbol its instance number as its Symbol Address, and the
+# Symbol class in the top octet over it as its Symbol Object Address: distinct, and stable.  pycomm3
+# reads both, and uses neither.
+SYMBOL_ATTRIBUTES		= ( 1, 2, 3, 5, 6, 7, 8, 10 )
+BASE_TAG			= 1 << 26	# Software Control bit: a base Tag, not an alias
+EXTERNAL_READ_WRITE		= 0
 MEMBER_SCOPE			= b'\x01\x03'	# Estimate: neither octet may be 0x00 or ';'
 
 # A client reads (definition words x 4) - 23 octets of a template (Rockwell's rule), or that rounded
@@ -167,6 +176,14 @@ class Member( object ):
         if self.dim and self.code == BOOL:
             return BOOL_ARRAY
         return self.code
+
+    def element_bytes( self ):
+        """The octets in one element: a structure's size, a packed BOOL array's DWORD; 0 for a program."""
+        if self.struct is not None:
+            return self.struct.size
+        if self.code is None:
+            return 0
+        return 4 if self.dim and self.code == BOOL else ELEMENTARY_BYTES[self.code]
 
     def symbol_type( self ):
         if self.code is None and self.struct is None:
@@ -479,7 +496,7 @@ def _symbols( data, tags ):
     if isinstance( tags, TagListError ):
         return OBJECT_STATE_CONFLICT,b''
     ids				= data[Symbol.GI_LST_CTX]
-    if any( a not in ( 1, 2, 8 ) for a in ids ):
+    if any( a not in SYMBOL_ATTRIBUTES for a in ids ):
         return ATTRIBUTE_NOT_SUPPORTED,b''
     scope			= tags.scope( _scope( data ))
     if scope is None:
@@ -496,8 +513,18 @@ def _symbols( data, tags ):
                 record	       += struct.pack( '<H', len( name )) + name
             elif a == 2:
                 record	       += struct.pack( '<H', m.symbol_type() )
-            else:
+            elif a == 3:	# Symbol Address: made up (see above)
+                record	       += struct.pack( '<I', instance )
+            elif a == 5:	# Symbol Object Address: likewise
+                record	       += struct.pack( '<I', Symbol.class_id << 24 | instance )
+            elif a == 6:	# Software Control: a base Tag, not an alias
+                record	       += struct.pack( '<I', BASE_TAG )
+            elif a == 7:	# Bytes in one element
+                record	       += struct.pack( '<H', m.element_bytes() )
+            elif a == 8:
                 record	       += struct.pack( '<III', m.dim, 0, 0 )
+            else:		# 10: External Access, Read/Write
+                record	       += struct.pack( '<B', EXTERNAL_READ_WRITE )
         if len( found ) + len( record ) > REPLY_DATA_BYTES:
             return ( PARTIAL_TRANSFER if found else REPLY_DATA_TOO_LARGE ),found
         found		       += record

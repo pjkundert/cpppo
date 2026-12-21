@@ -739,6 +739,33 @@ def test_logix_setup():
     """
     logix_performance( repeat=1 )
 
+
+@pytest.mark.parametrize( "connected", [ False, True ] )
+def test_logix_program_name( connected, tmp_path ):
+    """The Program Name Object (Class 0x64, Instance 1) holds the name of the Controller's project, a
+    STRING: cpppo, unless configured.  Get Attributes All returns it (pycomm3 reads it so, as it
+    opens), as does Get Attribute Single of its Attribute 1."""
+    from cpppo.server.enip.device_test import simulator
+    from cpppo.server.enip.get_attribute import attribute_operations
+    config			= tmp_path / 'line.cfg'
+    config.write_text( u"[Program_Name]\nProgram Name = Line_3\n" )
+    for argv,name in ( ( (), b'cpppo' ), ( ( '--config', str( config )), b'Line_3' )):
+        try:
+            with simulator( *argv ) as address:
+                if connected:
+                    connection	= client.explicit( *address, timeout=5.0, connection_path=None )
+                else:
+                    connection	= client.connector( *address, timeout=5.0 )
+                with connection:
+                    every,one	= connection.results( attribute_operations( [ '@0x64/1', '@0x64/1/1' ] ))
+        finally:
+            # The server loads --config into the configuration all Objects share; later tests expect cpppo
+            enip.device.Object.config_loader.remove_section( 'Program_Name' )
+        # A STRING: its length, its octets, and a pad octet to an even length
+        encoded			= struct.pack( '<H', len( name )) + name + b'\0' * ( len( name ) % 2 )
+        assert bytes( bytearray( every )) == encoded
+        assert bytes( bytearray( one )) == encoded
+
 rss_004_request 		= bytes(bytearray([
     # Register Session
                                         0x65, 0x00, #/* 9.....e. */

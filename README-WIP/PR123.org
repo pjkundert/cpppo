@@ -1,0 +1,51 @@
+#+TITLE: PR #123: Logix Program Name, for pycomm3
+#+STARTUP: content
+#+TODO: TODO NEXT WAIT | DONE DROP
+
+[[file:../README-WIP.org][WIP index]]. https://github.com/pjkundert/cpppo/pull/123
+
+* Summary
+| Origin   | Bruno Giacomazzi's PR #123 (Symbol and Program Name objects)            |
+| Approach | Our own implementation; none of #123's code                             |
+| PR       | Our #134, branch =feature-pycomm3=, from master =638f7c2= (6.0.0)       |
+| Advances | #43 (probing for tags), #115 (FTView SE)                                 |
+
+pycomm3's =LogixDriver= connects to the Logix simulator, uploads its tag list (with the Templates
+of its structures), and reads and writes its tags.  #123 found what pycomm3 needs beyond pylogix:
+
+- the Program Name object (Class 0x64, Instance 1, a STRING), which =LogixDriver.open()= reads
+  with Get Attributes All (Rockwell KB 23341);
+- Symbol attributes 3, 5, 6, 7 and 10 in the tag list (#126 answered only 1, 2 and 8);
+
+and testing with pycomm3 found that it sends each single-Tag Write Tag request with trailing
+octets, which a Controller ignores.
+
+* History
+#126's =taglist.py= answers Get Instance Attribute List on the Symbol class itself, so #123's
+separate Symbol objects were dropped when the two were merged on =feature-logix-program-name=.
+What remained of #123's code there was its =Program_Name= object, and its tests; we had also
+reused its made-up Symbol addresses.  Rather than wait on a copyright assignment for those, this
+branch replays only our own commits onto 6.0.0, and implements the rest anew.
+
+* Decisions
+- =Program_Name=: one STRING Attribute, "Program Name" in a =[Program_Name]= configuration
+  section, default =cpppo=; =logix.setup()= creates it (=program_name_class= to replace it).
+- A simulator has no memory to address: Symbol Address (3) is the Symbol's instance number, and
+  Symbol Object Address (5) carries the Symbol class in its top octet over it.  pycomm3 reads both
+  and uses neither.  Software Control (6) sets the base Tag bit (=1 << 26=, pycomm3's
+  =BASE_TAG_BIT=).
+- Write Tag parses only the elements it names, of a fixed-size type, and ignores the rest.
+- pycomm3 joins the =tests= requirements (Python 3 only; its tests skip on Python 2.7).
+- Credit: the merge carries "Suggested-by: Bruno Giacomazzi"; comment on #123 linking our PR.
+
+* Tasks
+** DONE Replay our commits onto 6.0.0 (two Write Tag hunks re-applied by hand)
+** DONE Program Name object, and its test (default and configured; unconnected and connected)
+** DONE Our own made-up Symbol addresses
+** DONE =make nix-grid=
+** DONE PR #134
+** TODO GitHub CI; merge =--no-ff=; comment on #123; close #43; comment on #115
+
+* Test results
+At =9a96ad9=, =make nix-grid= passed: py27 161 passed (21 skipped); py311-py314 178 each (11
+skipped).

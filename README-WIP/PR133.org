@@ -173,7 +173,7 @@ parser, decisions, adding a class, and the changes in 6.0. Four ASCII figures wr
 (no =:= or =*=, which ditaa takes as line markup), rendered into =server/enip/images/=. =make
 nix-docs= exports it beside README.org; the text exports show each figure's ASCII source.
 ** DONE Release 6.0.0: =version.py=; PR; GitHub CI; =make nix-grid=; merge =--no-ff=; tag =v6.0.0=
-PR #133. At =4f266fb= on datasim: =make nix-grid= py27 158 passed, py311-py314 164 each; =make
+PR #133. At =4f266fb=: =make nix-grid= py27 158 passed, py311-py314 164 each; =make
 nix-test-readme= 7 passed; =make nix-build= built =cpppo-6.0.0=, whose sdist ships
 =server/enip/README.org=. GitHub CI passed at =c7af27d= (6/6).
 The labeler Adapter template (=cpppo-labeler-adapter=) updates cleanly: with its pin changed to

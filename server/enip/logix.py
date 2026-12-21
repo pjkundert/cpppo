@@ -47,7 +47,7 @@ from .device import ( Object, Attribute,
                       resolve_element, resolve_tag, resolve, redirect_tag, lookup )
 from . import ucmm, taglist
 from .parser import ( BOOL, ULINT, LINT, UDINT, DINT, UINT, INT, USINT, SINT, STRUCT, STRING,
-                      LREAL, REAL, EPATH, typed_data, octets_encode,
+                      SSTRING, LREAL, REAL, EPATH, typed_data, octets_encode,
                       move_if, octets_drop, octets_noop, enip_format, status )
 
 log				= logging.getLogger( "enip.lgx" )
@@ -126,6 +126,28 @@ class Unknown_Object( Object ):
             self.attribute['10']= Attribute( 'Unknown 10', 		USINT, default=0x2a )
             self.attribute['11']= Attribute( 'Unknown 11', 		UINT,  default=0x001b )
             self.attribute['12']= Attribute( 'Unknown 12', 		UINT,  default=0x000a )
+
+
+class Program_Name( Object ):
+    """The name of the Controller's project: Class 0x64, Instance 1, whose only Attribute is that
+    name, a STRING.  Rockwell documents reading it with Get Attributes All (KB 23341); pycomm3's
+    LogixDriver does so as it opens.  Configure it as "Program Name = <name>" in a [Program_Name]
+    section; the default is cpppo.
+
+        Request:  01                    Get Attributes All
+                  02 20 64 24 01        Path: 2 words; Class 0x64, Instance 1
+        Reply:    81 00 00 00           Get Attributes All (Reply), Success
+                  05 00 63 70 70 70 6F 00
+                                        STRING: 5 octets, "cpppo", and a pad octet
+    """
+    class_id			= 0x64
+
+    def __init__( self, name=None, **kwds ):
+        super( Program_Name, self ).__init__( name=name, **kwds )
+        if self.instance_id == 0:
+            return
+        self.attribute['1']	= Attribute( 'Program Name', STRING,
+                                             default=self.config_str( 'Program Name', 'cpppo' ))
 
 
 class Logix( Message_Router ):
@@ -471,6 +493,9 @@ class Logix( Message_Router ):
                         data[context].type, attribute.parser.tag_type )
                 if attribute.parser.tag_type == STRUCT.tag_type or data.service == self.WR_FRG_RPY:
                     self.write_elements( attribute, data, context )
+                elif data.service == self.WR_TAG_RPY and data[context].get( 'elements' ):
+                    # Octets beyond the elements are ignored; pycomm3 sends its Write Tag twice in a row.
+                    data[context].data = data[context].data[:data[context].elements]
             else:
                 raise AssertionError( "Unhandled Service Reply" )
 
@@ -700,8 +725,18 @@ def __write_tag():
 
     # We have to decide (below) whether to insert parsing the .structure_tag, before elements
     delm			= UINT(		'elements', 	context=context, extension='.elements' )
+    def elements_limit( path=None, data=None, **kwds ):
+        """Parse only the data of the .elements being written, if each has a fixed size.  Any octets
+        after them are ignored (pycomm3 sends its single Tag write twice in a row, and a Controller
+        accepts it).  Other types (eg. STRING, STRUCT) parse everything that remains."""
+        tag_type		= data[path+'.type']
+        if tag_type in typed_data.TYPES_SUPPORTED and tag_type not in (
+                SSTRING.tag_type, STRING.tag_type, STRUCT.tag_type ):
+            return typed_data.datasize( tag_type, data[path+'.elements'] )
+        return sys.maxsize
     delm[True]			= typed_data( 	'data',		context=context,
                                         tag_type='.type', structure_tag='.structure_tag',
+                                        limit=elements_limit,
                                         terminal=True )
     # After parsing .type, see if it's a STRUCT.tag_type, and get the .structure_tag before element count.
     # If its not a STRUCT.tag_type, head straight over to parse element count; otherwise, fall thru
@@ -878,8 +913,9 @@ def setup( **kwds ):
     None), returning UCMM.  First one in initialize, and don't let anyone else proceed 'til
     complete.  The UCMM isn't really an addressable CIP Object, so we just have to return it.
 
-    If an {identity,message_router,connection_manager,UCMM}_class keyword has been supplied, use it;
-    otherwise, use the default Identity (of a *Logix PLC).
+    Each Object's class may be supplied by keyword: {identity,message_router,connection_manager,
+    tcpip,symbol,template,program_name,UCMM}_class, or logical_segments; None creates no such
+    Object.  Otherwise, use the default (of a *Logix PLC).
 
     If a tags dict (or dotdict) is supplied, its key: { 'attribute': <Attribute>, 'error': <int> }
     items are used to initialize the given Tag names.
@@ -924,6 +960,11 @@ def setup( **kwds ):
             templates		= kwds.get( 'template_class',		taglist.Template )
             if templates:
                 templates( instance_id=0 )	# Class 0x6C, Instance 0 -- Template (their structures)
+
+        if not lookup( 0x64, 1 ):
+            program		= kwds.get( 'program_name_class',	Program_Name )
+            if program:
+                program( instance_id=1 )	# Class 0x64, Instance 1 -- the project's name
 
         if not setup.ucmm:
             setup.ucmm		= kwds.get( 'UCMM_class', 		ucmm.UCMM )()
