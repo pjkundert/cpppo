@@ -1,0 +1,114 @@
+#+TITLE: PR #116: Set Attributes All (0x02)
+#+STARTUP: content
+#+TODO: TODO NEXT WAIT | DONE DROP
+
+[[file:../README-WIP.org][WIP index]]. https://github.com/pjkundert/cpppo/pull/116
+
+* Summary
+| Author    | Heinrich Grattenthaler (filterdev)                                 |
+| Commits   | b047a18 "add support for set_attributes_all (0x02)", on 8e21a55 (2023-01-23) |
+| Size      | +109/-4: device.py, client.py, get_attribute.py                    |
+| Copyright | Assigned 2026-12-20 in a PR comment (see below); accepted            |
+| Merge     | Textually clean against master                                     |
+| Verdict   | Reworked on our branch =feature-set-attributes-all= (his commit unchanged) |
+| Related   | #59 (connected Get Attributes All), partly                         |
+
+Server: =Object.request= handles 0x02 by checking that the data is the total size of attributes 1..N,
+then unpacking each with =struct_format=. Client: a new =set_attributes_all()=, with
+=get_attribute.py= turning =@c/i= with =data= into Set Attributes All.
+
+* Findings
+| Where | Problem |
+|-------+---------|
+| device.py (SA_ALL_RPY) | Uses =struct_format= and =struct_calcsize= for every attribute. SSTRING and STRING have no =struct_format=, and their =struct_calcsize= (80) is only an estimate, so any object with a string attribute (Identity's Product Name, TCP/IP's Host Name) fails. |
+| device.py | Writes every attribute 1..N, ignoring which attributes are settable. The CIP spec defines Set Attributes All per class, usually over the settable subset. |
+| device.py | Assigns each attribute as it goes, so a failure part-way leaves the object half-written. Parse everything first, then assign. |
+| device.py | A wrong length is an =assert=, which becomes a generic error. CIP returns 0x13 (Not enough data) or 0x15 (Too much data), and 0x0E (Attribute not settable). |
+| get_attribute.py | =int(x, base=0)= changes how ="010"= parses (now octal 8, or an error on Python 3) for every user. |
+| get_attribute.py | =@c/i=data= now silently becomes a write; before, it was an error. A typo'd read now sends a write. |
+| tests | None. |
+
+* Copyright
+Heinrich assigned his copyright on 2026-12-20 in a comment on #116, from his new account hg99dev:
+his =filterdev= account, which holds the fork, was deleted, so he can't amend or push the commit.
+Perry accepted it. Land =b047a18= unchanged on our own branch (it is held locally as
+=refs/pr/116=, and by GitHub as =refs/pull/116/head=), and quote and link his comment in our
+merge commit:
+
+#+begin_quote
+I - Heinrich Grattenthaler - hereby assign Copyright to Dominion Research & Development Corp.
+#+end_quote
+
+* Decisions
+- Both Set Attribute Single and Set Attributes All parse with the Attribute's own parser
+  (=Attribute.parse=), not =struct_format=: Single had the same limit, so string attributes (SSTRING,
+  STRING) could not be set by either. Running out of data is detected even within a string.
+- Set Attributes All's data is, in order, each attribute Get Attributes All returns (1, 2, ... while
+  present, skipping =MASK_GA_ALL=), except those marked =Attribute.MASK_SA_ALL= (new; "not settable").
+  If none is settable: status 0x0E. Set Attribute Single does not consult =MASK_SA_ALL=.
+- Every value is parsed before any is assigned; a failure leaves the Object unchanged. Statuses: 0x13
+  Not enough data, 0x15 Too much data (both services), 0x09 for data that does not parse.
+- Client: =set_attributes_all()= mirrors =set_attribute_single()= (=tag_type= conversion), and
+  =client.issue()= handles the ='set_attributes_all'= operation. =int_validate= and =get_attribute.py=
+  are as on master: no new command-line syntax, and =@c/i=data= remains an error.
+
+* Tasks
+** DONE Copyright assignment (2026-12-20, PR comment)
+** DONE Merge his commit unchanged (=--no-ff=); one conflict in device.py, both sides kept
+** DONE Parse with Attribute parsers; MASK_SA_ALL; atomic; statuses 0x13, 0x15, 0x0E
+** DONE Client set_attributes_all() and issue(); drop int_validate and get_attribute.py changes
+** DONE Tests: =server/enip/set_attributes_all_test.py= (custom Object, Identity; unconnected and connected)
+** DONE Align his constants, parsers and producers with their neighbours (whitespace only)
+** DONE =set_attributes_all()='s elements default to all the data supplied
+** DONE =make nix-grid= at =1a81cb8=
+** DONE Merge #134's branch (pycomm3, from #123), for its tests; #134 lands first
+** DONE Tests with pylogix and pycomm3 sending Set Attributes All
+** DONE =make nix-grid=, with #134 merged in
+** DONE Our PR #135, after #134 merged; comment on #116 linking it (superseding the draft
+review below); GitHub CI; merge =--no-ff=
+
+* Test results
+At =1a81cb8=, =make nix-grid= passed: py27 166 passed (10 skipped); py311-py314 172 each (11
+skipped).  An earlier grid, run beside another, failed =remote_test.py::test_plc_modbus_polls= on
+py311-py313: the known load-sensitive Modbus test.
+
+Other implementations' clients send Set Attributes All to cpppo, each building the request itself
+with its generic CIP messaging: pylogix (=PLC.Message=, unconnected), and pycomm3
+(=CIPDriver.generic_message=: unconnected, in an Unconnected Send, and connected).  pycomm3,
+sending unconnected but not in an Unconnected Send, appends its route path (=00 00= when empty)
+to the request unless given =route_path=False=; a device sees those octets as more data, and
+cpppo answers 0x15.  Neither implements a server, and OpENer defines the service code but serves
+no Set Attributes All, so cpppo's client is tested against cpppo alone.
+
+With #134 merged in, =make nix-grid= passed: py27 170 passed (24 skipped); py311-py314 190 each
+(11 skipped).
+
+* Draft review comment
+#+begin_src markdown
+Thanks, Heinrich, and sorry for the long wait.
+
+Set Attributes All is a reasonable service to support, but this
+needs some rework:
+
+1. String attributes. The server unpacks each attribute with its
+   parser's `struct_format`. SSTRING and STRING have none (and their
+   `struct_calcsize` is only an estimate), so any object with a string
+   attribute (Identity, TCP/IP) fails. Please parse with each
+   attribute's parser instead, as Set Attribute Single does.
+2. Which attributes. It writes every attribute from 1 up. Set
+   Attributes All covers only an object's settable attributes; please
+   honour them (and return 0x0E if none are settable).
+3. Atomicity and status. Please parse all values before assigning
+   any, and return 0x13 or 0x15 for too little or too much data,
+   rather than an assertion.
+4. `int(x, base=0)` in get_attribute.py changes how existing
+   arguments such as "010" parse; please drop it, or limit it to an
+   explicit 0x prefix.
+5. `@c/i=data` used to be an error and now silently sends a write.
+   I'd rather make this explicit (eg. a `--set-all` option, or a
+   distinct syntax).
+6. Tests: a round trip against a simulated object with mixed types,
+   including a string.
+
+And as I mentioned, each commit needs the copyright assignment line.
+#+end_src
