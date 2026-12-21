@@ -8,6 +8,9 @@ The data of Set Attributes All holds, in order, the value of each of the Object'
 Attributes All returns, except those marked Attribute.MASK_SA_ALL (not settable).  Every value is
 parsed with its Attribute's own parser (so SSTRING and STRING work) before any is assigned.
 
+Besides cpppo's own client, pylogix and pycomm3 send Set Attributes All, each building the request
+itself with its generic CIP messaging; they are skipped where not installed (pycomm3 needs Python 3).
+
 """
 
 import contextlib
@@ -16,6 +19,20 @@ import pytest
 
 from . import client, device, parser
 from .device_test import simulator
+
+has_pylogix			= False
+try:
+    import pylogix
+    has_pylogix			= True
+except Exception:
+    pass
+
+has_pycomm3			= False
+try:
+    import pycomm3
+    has_pycomm3			= True
+except Exception:
+    pass
 
 
 class Widget( device.Object ):
@@ -194,3 +211,58 @@ def test_set_attributes_all_failures( connected ):
             # No attributes settable
             assert run( conn, 'set_attributes_all', '@0x373/1', [ 1, 2, 3, 4 ] ) == ( 0x0E, None )
             assert fixed.attribute['1'].value == 5
+
+
+def widget_values( widget ):
+    """The Widget's settable attribute values, as widget_data takes them."""
+    return ( widget.attribute['1'].value, widget.attribute['2'].value, list( widget.attribute['3'].value ),
+             widget.attribute['4'].value, widget.attribute['6'].value )
+
+
+@pytest.mark.skipif( not has_pylogix, reason="Needs pylogix" )
+def test_pylogix_sends_set_attributes_all():
+    """pylogix's generic Message (unconnected) sends Set Attributes All to a vendor specific class,
+    which needs a 16-bit class segment.  cpppo sets the Widget, and refuses data one octet short with
+    0x13 (Not enough data), changing nothing."""
+    values			= ( -300, "From pylogix", [ 10, 20, -30 ], 2.25, "an odd length string" )
+    with simulator() as address:
+        widget			= Widget( instance_id=1 )
+        with pylogix.PLC( address[0] ) as plc:
+            plc.Port		= address[1]
+            data		= bytes( bytearray( widget_data( *values )))
+            rsp			= plc.Message( 0x02, 0x372, 1, data=data )
+            assert rsp.Status == "Success", rsp.Status
+            assert widget_values( widget ) == values
+
+            rsp			= plc.Message( 0x02, 0x372, 1, data=bytes( bytearray( widget_data(
+                1, "Cut short", [ 0, 0, 0 ], 0.0, "lost" )))[:-1] )
+            assert rsp.Status == "Not enough data", rsp.Status
+            assert widget_values( widget ) == values
+
+
+@pytest.mark.skipif( not has_pycomm3, reason="Needs pycomm3" )
+@pytest.mark.parametrize( "framing", [
+    dict( connected=False, route_path=False ),		# Unconnected, to the device addressed
+    dict( connected=False, unconnected_send=True ),	# In an Unconnected Send, w/ an empty route path
+    dict( connected=True ),
+], ids=[ "unconnected", "unconnected_send", "connected" ] )
+def test_pycomm3_sends_set_attributes_all( framing ):
+    """pycomm3's generic_message sends Set Attributes All, unconnected (directly, or in an
+    Unconnected Send) or connected.  cpppo sets the Widget, and refuses data one octet short with
+    0x13, changing nothing.  (Unconnected and not in an Unconnected Send, pycomm3 appends its route
+    path to the request unless route_path=False; to a device, that is more data: 0x15.)"""
+    values			= ( 1234, "From pycomm3", [ -1, 0, 1 ], -0.5, "even" )
+    with simulator() as address:
+        widget			= Widget( instance_id=1 )
+        with pycomm3.CIPDriver( '%s:%d' % address ) as driver:
+            def send( data ):
+                return driver.generic_message(
+                    service=pycomm3.Services.set_attributes_all, class_code=0x372, instance=1,
+                    request_data=data, name='set_attributes_all', **framing )
+            rsp			= send( bytes( bytearray( widget_data( *values ))))
+            assert rsp, rsp
+            assert widget_values( widget ) == values
+
+            rsp			= send( bytes( bytearray( widget_data( 1, "Cut short", [ 0, 0, 0 ], 0.0, "lost" )))[:-1] )
+            assert not rsp and rsp.error == "Insufficient command data", rsp
+            assert widget_values( widget ) == values
