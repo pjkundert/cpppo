@@ -30,7 +30,10 @@ edits only its own item, items stay separated by a blank line, and there are no 
 summary lines here. Two branches that each add an item at the same place will conflict; keep both.
 
 * Active
-None.
+** NEXT Release 6.1.0: pycomm3 and Set Attributes All
+Branch =release/v6.1.0=: =version.py=. Since 6.0.0: Set Attributes All (#135, from #116), and
+the Logix simulator's Program Name object, Symbol attributes and Write Tag fixes for pycomm3
+(#134, from #123's findings). README.org is unchanged since 6.0.0, so its exports are too.
 
 * Done
 ** DONE PR #116: Set Attributes All, 0x02 (Heinrich Grattenthaler)
