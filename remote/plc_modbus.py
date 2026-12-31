@@ -76,14 +76,17 @@ def merge( ranges, reach=1, limit=None ):
     10000 boundary (to avoid merging different register types). """
     input		= iter( sorted( ranges ))
 
-    base, length	= next( input )
+    try:
+		base, length	= next( input )
+	except StopIteration:
+		return
     for address, count in input:
         if length:
             if ( address // 10000 == base // 10000
                  and address < base + length + ( reach or 1 )):
                 log.debug( "Merging:  %10r + %10r == %r" % (
-                        (base,length), (address,count), (base,address+count-base)))
-                length	= address + count - base
+                        (base,length), (address,count), (base,max( length, address+count-base ))))
+                length		= max( length, address + count - base )
                 continue
             log.debug( "Unmerged: %10r + %10r w/reach %r" % (
                     (base,length), (address,count), reach))
