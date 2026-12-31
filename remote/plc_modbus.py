@@ -77,9 +77,9 @@ def merge( ranges, reach=1, limit=None ):
     input		= iter( sorted( ranges ))
 
     try:
-		base, length	= next( input )
-	except StopIteration:
-		return
+        base, length	= next( input )
+    except StopIteration:
+        return
     for address, count in input:
         if length:
             if ( address // 10000 == base // 10000
