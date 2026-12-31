@@ -129,6 +129,16 @@ def test_plc_merge():
 
     assert list( merge( [(1,130), (140,4), (232,170), (40001,100)], reach=5 )) \
         == [(1,130), (140,4), (232,170), (40001,100)]
+    # A range wholly inside the one being built must not shrink it (nor
+    # detach a later range that only reaches the un-shrunk end), and
+    # merging no ranges yields no ranges.
+    assert list( merge( [] )) == []
+    assert list( merge( [ (40001,10), (40005,2) ] )) == [ (40001,10) ]
+    assert list( merge( [ (40001,10), (40005,2), (40009,10) ] )) \
+        == [ (40001,18) ]
+    assert list( merge( [ (40001,2), (40003,2) ] )) == [ (40001,4) ]
+    assert list( merge( [ (40001,10), (40005,2) ], limit=4 )) \
+        == [ (40001,4), (40005,4), (40009,2) ]
 
 
 @pytest.mark.skipif( not has_pymodbus or not has_o_nonblock, reason="Needs pymodbus and fcntl/O_NONBLOCK" )
